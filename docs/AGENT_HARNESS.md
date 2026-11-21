@@ -1,0 +1,36 @@
+# Agent harness
+
+The reusable harness lives in `packages/agents`. It is intentionally small: registry/configuration, validated tools, authorization, model contracts, and workflow-facing functions. The workflow service owns durable state rather than hiding execution inside an LLM conversation.
+
+## Current hierarchy
+
+```text
+Master Orchestrator
+├── Dizzle Business Agent
+│   ├── Lead Discovery Agent       enabled: discovery.mock
+│   └── Contact Enrichment Agent   configured: no live tools
+├── Cheddr Business Agent          planned
+└── HITT Business Agent            planned
+```
+
+Future sales research, outreach, SEO, and analytics agents use the same contracts. Their operational tools are not implemented. Master/business agents have delegation capability metadata; model-based autonomous planning/delegation execution remains planned.
+
+## Tool execution
+
+Tools declare ID, Zod input/output schemas, approval requirement, and an execution function. The context includes the business workspace, agent, registered workflow key, abort signal, and tools granted to that workflow. The harness requires the intersection of these scopes. A tool can never grant itself access, and a caller-supplied approval ID does not authorize a restricted action. Approval-required execution is disabled until an approval store, expiration, action hash, and decision checks are implemented.
+
+The worker checks enabled database agent/tool grants before invoking the harness. There are no arbitrary database, shell, filesystem, secret-reading, credential, email, SMS, or voice tools. Provider adapters receive structured inputs, not general infrastructure access. Future tools must support per-source egress allowlists, limits, budget reservations, audit receipts, and cancellation.
+
+## Persistent infrastructure
+
+`tasks`, `workflow_executions`, `discovery_jobs`, `agent_runs`, and `audit_events` record work. Progress and output commit at bounded checkpoints. Attempts, leases, and fencing handle interruption; failures are visible and retryable. The UI polls persisted state rather than depending on a browser-owned process. `ai_usage`, `approvals`, `scheduled_jobs`, and workflow definitions provide expansion points. AI cost/token rows are not fabricated for deterministic workflows; actual token counts and costs must be recorded when model transports are enabled.
+
+## Model contracts
+
+`ModelAdapter.generate` accepts system instructions, structured input/schema, output-token limit, timeout, and AbortSignal. It returns structured output plus provider/model identity, token usage, and cost in integer micro-units. `MockModelAdapter` is deterministic. `ConfigurableModelAdapter` supports either OpenAI or Anthropic through an injected transport; both live transports are currently disabled. Credentials must be resolved server-side only. A model response must pass the caller’s Zod schema before it can affect persistent state or invoke another tool.
+
+## Implemented vs designed
+
+Implemented: registry, business scope, grants, validated mock tool execution, task/run history, six-step workflow, retries, timeout, pause/resume/cancel, checkpoints, audit events, and visible workflow counts.
+
+Designed/schema-only: general autonomous delegation, knowledge retrieval, model-backed research, token budget reservations/ledgers, recurring schedules, arbitrary workflow builders, approval execution/escalation, and provider performance dashboards. These are not live features.

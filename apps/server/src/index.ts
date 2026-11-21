@@ -1,0 +1,185 @@
+import 'dotenv/config';
+import { createServer, type IncomingMessage } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import { z } from 'zod';
+import { connectDatabase, migrate } from '@businessos/db';
+import { seed } from '../../../packages/db/src/seed';
+import { AppError, csvCell } from '@businessos/core';
+import { agents } from '@businessos/agents';
+import { sourceCatalog } from '@businessos/providers';
+import { BusinessService, pendingJobs, runDiscoveryJob } from './service';
+import { runtimeConfig } from './config';
+import { createQueue, dispatchOutbox } from './queue';
+const config = runtimeConfig();
+const db = await connectDatabase();
+await migrate(db);
+await seed(db);
+const service = new BusinessService(db);
+const queue = db.mode === 'postgres' ? createQueue() : undefined;
+let stopping = false,
+  busy = false;
+const tick = async () => {
+  if (stopping || busy) return;
+  busy = true;
+  try {
+    if (queue) await dispatchOutbox(db, queue);
+    else
+      for (const job of (await pendingJobs(db)).slice(0, 1))
+        await runDiscoveryJob(db, job.workspaceId, job.id);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: 'runtime.error',
+        message: error instanceof Error ? error.message : 'Unknown error',
+      }),
+    );
+  } finally {
+    busy = false;
+  }
+};
+const timer = setInterval(() => {
+  void tick();
+}, 500);
+async function body(req: IncomingMessage) {
+  let input = '';
+  for await (const chunk of req) {
+    input += chunk.toString();
+    if (Buffer.byteLength(input) > 32768)
+      throw new AppError('BODY_TOO_LARGE', 'Request exceeds 32 KB.', 413);
+  }
+  try {
+    return JSON.parse(input || '{}') as Record<string, unknown>;
+  } catch {
+    throw new AppError('INVALID_JSON', 'Request body must contain valid JSON.');
+  }
+}
+function matches(a: string, b: string) {
+  const x = Buffer.from(a),
+    y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+const server = createServer(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  try {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/health') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ status: 'ok', mode: db.mode }));
+      return;
+    }
+    if (!matches(req.headers.authorization ?? '', `Bearer ${config.token}`))
+      throw new AppError('UNAUTHORIZED', 'Internal API authentication is required.', 401);
+    const userId = String(req.headers['x-actor-id'] ?? '');
+    if (!userId) throw new AppError('UNAUTHORIZED', 'An authenticated actor is required.', 401);
+    let result: unknown;
+    if (req.method === 'GET' && url.pathname === '/api/workspaces')
+      result = await service.workspaces(userId);
+    else if (req.method === 'GET' && url.pathname === '/api/catalog')
+      result = { sources: sourceCatalog, agents };
+    else {
+      const match = url.pathname.match(
+        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
+      );
+      if (!match) throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
+      const [, workspaceId, resource, jobId, action] = match;
+      if (req.method === 'GET' && resource === 'snapshot')
+        result = await service.snapshot(userId, workspaceId);
+      else if (req.method === 'GET' && resource === 'results')
+        result = await service.results(
+          userId,
+          workspaceId,
+          url.searchParams.get('jobId') ?? undefined,
+        );
+      else if (req.method === 'GET' && resource === 'approvals')
+        result = await service.approvals(userId, workspaceId);
+      else if (req.method === 'POST' && resource === 'preview')
+        result = await service.preview(userId, workspaceId, await body(req));
+      else if (req.method === 'POST' && resource === 'jobs' && action)
+        result = await service.command(userId, workspaceId, jobId, action);
+      else if (req.method === 'POST' && resource === 'jobs' && !jobId) {
+        result = await service.createJob(
+          userId,
+          workspaceId,
+          await body(req),
+          String(req.headers['idempotency-key'] ?? ''),
+        );
+        res.statusCode = 201;
+      } else if (req.method === 'GET' && resource === 'export') {
+        const leads = await service.exportLeads(
+          userId,
+          workspaceId,
+          url.searchParams.get('jobId') ?? undefined,
+        );
+        const keys = [
+          'isExample',
+          'name',
+          'address',
+          'city',
+          'state',
+          'zip',
+          'category',
+          'website',
+          'phone',
+          'email',
+          'storeFit',
+          'contactConfidence',
+          'researchStatus',
+          'sourceUrl',
+          'createdAt',
+        ] as const;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', 'attachment; filename="businessos-example-leads.csv"');
+        res.end(
+          '\uFEFF' +
+            [
+              keys.map(csvCell).join(','),
+              ...leads.map((lead) => keys.map((key) => csvCell(lead[key])).join(',')),
+            ].join('\r\n'),
+        );
+        return;
+      } else throw new AppError('METHOD_NOT_ALLOWED', 'Method not allowed.', 405);
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify(result));
+  } catch (error) {
+    const known = error instanceof AppError;
+    const invalid = error instanceof z.ZodError;
+    res.statusCode = known ? error.status : invalid ? 422 : 500;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(
+      JSON.stringify({
+        error: {
+          code: known ? error.code : invalid ? 'VALIDATION_ERROR' : 'INTERNAL_ERROR',
+          message: known
+            ? error.message
+            : invalid
+              ? error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
+              : 'Unexpected server error.',
+          ...(invalid ? { issues: error.issues } : {}),
+        },
+      }),
+    );
+    if (!known && !invalid) console.error(error);
+  }
+});
+server.requestTimeout = 20000;
+server.listen(config.port, '127.0.0.1', () =>
+  console.log(`BusinessOS API ready at http://127.0.0.1:${config.port} (${db.mode})`),
+);
+async function shutdown() {
+  if (stopping) return;
+  stopping = true;
+  clearInterval(timer);
+  server.close();
+  while (busy) await new Promise((resolve) => setTimeout(resolve, 100));
+  await queue?.close();
+  await db.close();
+  process.exit(0);
+}
+process.on('SIGINT', () => {
+  void shutdown();
+});
+process.on('SIGTERM', () => {
+  void shutdown();
+});

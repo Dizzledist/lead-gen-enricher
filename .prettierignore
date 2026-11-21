@@ -1,0 +1,11 @@
+node_modules
+.next
+.data
+.npm-cache
+artifacts
+test-results
+playwright-report
+package-lock.json
+docs/PROJECT_SPEC.md
+*.tsbuildinfo
+next-env.d.ts
