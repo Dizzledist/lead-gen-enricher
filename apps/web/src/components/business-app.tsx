@@ -161,11 +161,11 @@ function relative(value: string) {
         ? `${Math.floor(minutes / 60)}h ago`
         : new Date(value).toLocaleDateString();
 }
-function Status({ value }: { value: string }) {
+function Status({ value, label }: { value: string; label?: string }) {
   return (
     <span className={cn('status', `status-${value}`)}>
       <span />
-      {value.replaceAll('_', ' ')}
+      {label ?? value.replaceAll('_', ' ')}
     </span>
   );
 }
@@ -1593,11 +1593,25 @@ function JobProgress({
     <div className="panel job-progress">
       <div className="panel-heading">
         <h3>Current workflow</h3>
-        <Status value={job.state} />
+        <Status
+          value={
+            job.state === 'completed' && job.coveragePartial ? 'partially_completed' : job.state
+          }
+          label={
+            job.state === 'completed' && job.coveragePartial
+              ? 'Completed — partial coverage'
+              : undefined
+          }
+        />
       </div>
       <strong>{job.name}</strong>
+      <p className="muted">
+        {geographyLabel(job.config)}
+        {job.config.scope === 'city' &&
+          ' · City limits only; use Geographic radius for a mile-based search.'}
+      </p>
       <div className="progress-label">
-        <span>{job.progress}% complete</span>
+        <span>{job.progress}% workflow complete</span>
         <span>{job.recordsFound} locations</span>
       </div>
       <div className="progress-track">
@@ -1690,6 +1704,7 @@ function Leads({
 }) {
   const searchParams = useSearchParams(),
     jobId = searchParams.get('jobId');
+  const selectedJob = data.jobs.find((job) => job.id === jobId);
   const [query, setQuery] = useState(''),
     [category, setCategory] = useState('all'),
     [source, setSource] = useState('all'),
@@ -1748,7 +1763,14 @@ function Leads({
       {
         accessorKey: 'category',
         header: 'Category',
-        cell: ({ getValue }) => <span className="category-tag">{String(getValue())}</span>,
+        cell: ({ getValue, row }) => (
+          <div>
+            <span className="category-tag">{String(getValue())}</span>
+            {row.original.sourceEvidence?.some((e) => e.categoryMatch?.reviewRequired) && (
+              <small className="category-review">Category needs review</small>
+            )}
+          </div>
+        ),
       },
       {
         accessorKey: 'storeFit',
@@ -1858,6 +1880,10 @@ function Leads({
           </Link>
         </Button>
       </SectionTitle>
+      {selectedJob?.state === 'completed' &&
+        (selectedJob.coveragePartial || !selectedJob.recordsFound) && (
+          <JobSourceStats job={selectedJob} />
+        )}
       <div className="metrics-grid compact-metrics">
         <Metric
           label="Business locations"
@@ -2085,6 +2111,23 @@ function Leads({
                   {evidence.sourceId} · {evidence.externalId}
                 </strong>
                 <p>{evidence.sourceUrl}</p>
+                {evidence.categoryMatch && (
+                  <p
+                    className={evidence.categoryMatch.reviewRequired ? 'category-review' : 'muted'}
+                  >
+                    {evidence.categoryMatch.category}:{' '}
+                    {evidence.categoryMatch.reviewRequired
+                      ? 'category needs review'
+                      : 'source category match'}
+                    . Matched{' '}
+                    {evidence.categoryMatch.basis === 'business_name'
+                      ? 'published business name'
+                      : 'source labels'}
+                    : {evidence.categoryMatch.matchedValues.join('; ')}.
+                    {evidence.categoryMatch.reviewRequired &&
+                      ' Product inventory has not been verified.'}
+                  </p>
+                )}
                 <small>
                   {evidence.license}
                   <br />

@@ -12,7 +12,7 @@ import {
   normalizeEmail,
   normalizePhone,
   normalizeWebsite,
-  categoryFor,
+  matchDiscoveryCategory,
 } from './normalize';
 import { containsCoordinate } from './geography';
 export type OsmElement = {
@@ -39,11 +39,13 @@ export function normalizeOsm(element: OsmElement, context: DiscoveryContext): So
     return null;
   const [w, s, e, n] = context.partition.bbox;
   if (longitude < w || longitude >= e || latitude < s || latitude >= n) return null;
-  const category = categoryFor(
-    [tags.shop ?? '', tags['tobacco:type'] ?? '', tags['cannabis:type'] ?? '', tags.name ?? ''],
+  const categoryMatch = matchDiscoveryCategory(
+    [tags.shop ?? '', tags['tobacco:type'] ?? '', tags['cannabis:type'] ?? ''],
+    context.config.categories,
+    tags.name ?? '',
     context.config.categories,
   );
-  if (!category || !clean(tags.name)) return null;
+  if (!categoryMatch || !clean(tags.name)) return null;
   // Missing address components remain missing. Scope selection is not evidence of a postal address.
   return {
     sourceId: 'osm',
@@ -62,7 +64,7 @@ export function normalizeOsm(element: OsmElement, context: DiscoveryContext): So
     city: clean(tags['addr:city']),
     state: normalizeState(tags['addr:state']),
     zip: clean(tags['addr:postcode']).match(/^\d{5}/)?.[0] ?? '',
-    category,
+    category: categoryMatch.category,
     categories: [tags.shop].filter(Boolean),
     website: normalizeWebsite(tags.website ?? tags['contact:website']),
     email: normalizeEmail(tags.email ?? tags['contact:email']),
@@ -79,6 +81,7 @@ export function normalizeOsm(element: OsmElement, context: DiscoveryContext): So
       .filter((v): v is string => !!v),
     operatingStatus: tags.disused === 'yes' ? 'disused' : null,
     evidence: {
+      categoryMatch,
       coordinates: element.center ? 'OSM element representative center' : 'OSM node point',
       address: 'Only published addr:* tags',
       identity: 'Unverified business listing',

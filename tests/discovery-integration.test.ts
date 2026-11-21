@@ -217,4 +217,59 @@ describe('real discovery pipeline with controlled source fixtures', () => {
       ).length,
     ).toBeGreaterThanOrEqual(before.length);
   });
+  it('retains CBD category review evidence in results, snapshot and export when matching an existing location', async () => {
+    const runtime = fixtureDiscoveryRuntime(),
+      service = new BusinessService(db, runtime);
+    const record = { ...fixtureRecord('overture', 'cbd-review'), name: 'EXAMPLE CBD Review Store' };
+    runtime.adapters.overture = {
+      id: 'overture',
+      discoverPage: async () => ({
+        records: [record],
+        cursor: null,
+        done: true,
+        requests: 1,
+        scanned: 1,
+        rejected: 0,
+        warnings: [],
+      }),
+    };
+    const first = await service.createJob(
+      'local-admin',
+      'dizzle',
+      { ...DEFAULT_SEARCH, sources: ['overture'] },
+      randomUUID(),
+    );
+    await runDiscoveryJob(db, 'dizzle', first.id, 0, runtime);
+    record.evidence = {
+      ...record.evidence,
+      categoryMatch: {
+        category: 'CBD stores',
+        basis: 'business_name',
+        reviewRequired: true,
+        matchedValues: [record.name],
+      },
+    };
+    record.category = 'CBD stores';
+    const second = await service.createJob(
+      'local-admin',
+      'dizzle',
+      { ...DEFAULT_SEARCH, sources: ['overture'], categories: ['CBD stores'] },
+      randomUUID(),
+    );
+    await runDiscoveryJob(db, 'dizzle', second.id, 0, runtime);
+    const [lead] = await service.results('local-admin', 'dizzle', second.id);
+    expect(lead.sourceEvidence?.[0].categoryMatch).toMatchObject({
+      category: 'CBD stores',
+      basis: 'business_name',
+      reviewRequired: true,
+    });
+    expect(
+      (await service.exportLeads('local-admin', 'dizzle', second.id))[0].sourceEvidence,
+    ).toEqual(lead.sourceEvidence);
+    expect(
+      (await service.snapshot('local-admin', 'dizzle')).leads.find((l) => l.id === lead.id)
+        ?.sourceEvidence,
+    ).toEqual(lead.sourceEvidence);
+    expect((await service.results('local-admin', 'dizzle', first.id))[0].id).toBe(lead.id);
+  });
 });

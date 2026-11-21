@@ -1,4 +1,10 @@
-import { STATES, canonicalDomain, normalize, type Candidate } from '@businessos/core';
+import {
+  STATES,
+  canonicalDomain,
+  normalize,
+  type Candidate,
+  type DiscoveryCategoryMatch,
+} from '@businessos/core';
 import type { SourceRecord } from './types';
 export function clean(value: unknown) {
   return typeof value === 'string' ? value.normalize('NFKC').replace(/\s+/g, ' ').trim() : '';
@@ -92,6 +98,26 @@ export function categoryFor(values: string[], selected: string[]): string | null
       ).test(text),
     ) ?? null
   );
+}
+export function matchDiscoveryCategory(
+  values: string[],
+  selected: string[],
+  businessName: string,
+  nameCategories = ['CBD stores'],
+): DiscoveryCategoryMatch | null {
+  for (const category of selected) {
+    const matchedValues = values.filter((value) => categoryFor([value], [category]));
+    if (matchedValues.length)
+      return { category, basis: 'source_category', reviewRequired: false, matchedValues };
+    if (nameCategories.includes(category) && categoryFor([businessName], [category]))
+      return {
+        category,
+        basis: 'business_name',
+        reviewRequired: true,
+        matchedValues: [businessName],
+      };
+  }
+  return null;
 }
 export function distanceMeters(
   a: Pick<Candidate, 'latitude' | 'longitude'>,

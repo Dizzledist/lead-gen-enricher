@@ -304,6 +304,12 @@ export type SourceSetting = {
   lastError: string | null;
   collected: number;
 };
+export type DiscoveryCategoryMatch = {
+  category: string;
+  basis: 'source_category' | 'business_name';
+  reviewRequired: boolean;
+  matchedValues: string[];
+};
 export type Lead = {
   id: string;
   workspaceId: string;
@@ -331,6 +337,7 @@ export type Lead = {
     sourceUrl: string;
     license: string;
     observedAt: string;
+    categoryMatch?: DiscoveryCategoryMatch | null;
   }[];
 };
 export type AuditEvent = {

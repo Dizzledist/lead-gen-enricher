@@ -1,6 +1,139 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+test('explains partial CBD discovery, category review evidence and zero-match limitations', async ({
+  page,
+}) => {
+  const response = await page.request.get('/api/workspaces/dizzle/snapshot');
+  const snapshot = await response.json();
+  const id = 'EXAMPLE-cbd-coverage-ui';
+  const job = {
+    id,
+    workspaceId: 'dizzle',
+    name: 'EXAMPLE CBD partial coverage',
+    state: 'completed',
+    config: {
+      name: 'EXAMPLE CBD partial coverage',
+      scope: 'city',
+      city: 'Las Vegas',
+      states: ['NV'],
+      categories: ['CBD stores'],
+      sources: ['overture', 'osm'],
+      mode: 'research',
+      options: {},
+      radiusMiles: 25,
+    },
+    checkpoint: 6,
+    progress: 100,
+    attempts: 1,
+    recordsFound: 1,
+    duplicates: 0,
+    error: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    coveragePartial: true,
+    warnings: ['osm: Source returned HTTP 502.'],
+    sourceStats: [
+      {
+        sourceId: 'overture',
+        state: 'completed',
+        requests: 1,
+        listings: 1,
+        inserted: 1,
+        matched: 0,
+        reviewCount: 0,
+        errorCount: 0,
+        rejected: 0,
+        elapsedMs: 1,
+        coveragePartial: false,
+        lastError: null,
+        costCents: 0,
+        release: 'EXAMPLE',
+      },
+      {
+        sourceId: 'osm',
+        state: 'partial',
+        requests: 1,
+        listings: 0,
+        inserted: 0,
+        matched: 0,
+        reviewCount: 0,
+        errorCount: 1,
+        rejected: 0,
+        elapsedMs: 1,
+        coveragePartial: true,
+        lastError: 'Source returned HTTP 502.',
+        costCents: 0,
+        release: null,
+      },
+    ],
+  };
+  const lead = {
+    id: 'EXAMPLE-cbd-lead',
+    workspaceId: 'dizzle',
+    name: 'EXAMPLE Vapery + CBD',
+    address: '100 Example Avenue',
+    city: 'Las Vegas',
+    state: 'NV',
+    zip: '00000',
+    category: 'CBD stores',
+    website: 'https://cbd.example/',
+    phone: null,
+    email: null,
+    isExample: true,
+    storeFit: 50,
+    contactConfidence: 0,
+    researchStatus: 'simulated',
+    reasons: ['EXAMPLE unverified category candidate'],
+    sourceUrl: 'https://overture.example/record',
+    sourcesChecked: ['overture'],
+    createdAt: new Date().toISOString(),
+    dataOrigin: 'mock',
+    sourceEvidence: [
+      {
+        sourceId: 'overture',
+        externalId: 'EXAMPLE-cbd',
+        sourceUrl: 'https://overture.example/record',
+        license: 'EXAMPLE synthetic fixture',
+        observedAt: new Date().toISOString(),
+        categoryMatch: {
+          category: 'CBD stores',
+          basis: 'business_name',
+          reviewRequired: true,
+          matchedValues: ['EXAMPLE Vapery + CBD'],
+        },
+      },
+    ],
+  };
+  let results = [lead];
+  await page.route('**/api/workspaces/dizzle/snapshot', (route) =>
+    route.fulfill({ json: { ...snapshot, jobs: [job], leads: results } }),
+  );
+  await page.route(`**/api/workspaces/dizzle/results?jobId=${id}`, (route) =>
+    route.fulfill({ json: results }),
+  );
+  await page.goto('/workflows');
+  await expect(page.locator('.job-progress .status')).toHaveText('Completed — partial coverage');
+  await expect(page.locator('.job-progress')).toContainText('City limits only');
+  await expect(page.locator('.job-progress')).toContainText('Source returned HTTP 502.');
+  await page.getByRole('link', { name: 'View results', exact: true }).click();
+  await expect(page.locator('tbody')).toContainText('Category needs review');
+  await page.locator('.company-cell').first().click();
+  await expect(page.getByRole('dialog')).toContainText('Product inventory has not been verified.');
+  await page.getByRole('button', { name: 'Close lead details' }).click();
+  job.recordsFound = 0;
+  results = [];
+  await page.goto('/workflows');
+  await expect(page.locator('.job-progress')).toContainText('No matching businesses returned');
+  await expect(page.locator('.job-progress')).toContainText(
+    'does not establish that no such businesses exist',
+  );
+  await page.getByRole('link', { name: 'View results', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp('/workspaces/dizzle/leads\\?jobId=' + id + '$'));
+  await expect(page.getByText('No matching businesses returned', { exact: true })).toBeVisible();
+  await page.screenshot({ path: 'artifacts/cbd-partial-coverage.png', fullPage: true });
+});
+
 test('configures research sources, imports permitted fixture data and runs the full waterfall', async ({
   page,
 }) => {
@@ -24,7 +157,10 @@ test('configures research sources, imports permitted fixture data and runs the f
   await page.locator('summary').filter({ hasText: 'Configure research waterfall' }).click();
   await expect(page.getByLabel('Enable Openmart', { exact: true })).toBeDisabled();
   await page.getByLabel('Maximum requests per job', { exact: true }).fill('250');
-  await page.getByLabel('Move Business registration records earlier', { exact: true }).click();
+  const earlier = page.getByLabel('Move Business registration records earlier', { exact: true });
+  if (await earlier.isDisabled())
+    await page.getByLabel('Move Business registration records later', { exact: true }).click();
+  await earlier.click();
   await page.getByRole('button', { name: 'Save Research Sources', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Workspace research settings saved.');
   await page.getByText('Import permitted business datasets', { exact: true }).click();

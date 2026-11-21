@@ -29,10 +29,20 @@ Five new unique published email candidates were found: **two business-linked and
 
 ## Verification
 
-Final verification: **108 tests passed, 1 external infrastructure test skipped; 7 browser scenarios passed**. Type checking, lint, formatting, fresh migrations/seed/replay and production build passed. The preserved Phase 3 suite had 77 tests and six browser scenarios; Phase 4 adds deterministic matching/query/import/coverage/paid-denial/rendering tests, persistent source/cache/recovery/isolation/California fixture integration tests and source-settings/import/report browser coverage.
+Final verification: **112 tests passed, 1 external infrastructure test skipped; 8 browser scenarios passed**. Type checking, lint, formatting, fresh migrations/seed/replay and production build passed. The preserved Phase 3 suite had 77 tests and six browser scenarios; Phase 4 adds deterministic matching/query/import/coverage/paid-denial/rendering tests, persistent source/cache/recovery/isolation/California fixture integration tests and source-settings/import/report browser coverage.
 
 Read-only infrastructure probes found no `docker`, `psql` or `redis-server`; loopback ports 5432 and 6379 refused connections. External PostgreSQL/PostGIS migrations, non-superuser RLS, distributed worker races/locks, BullMQ restarts/retries and Redis outages were **not executed**. Portable tests do not validate those production paths.
 
 ## Remaining work
 
 Provision real infrastructure tests, review cross-domain move approval and corporate/location contact conflicts, obtain permitted datasets, evaluate one separately authorized search integration with spend reservation/accounting, and measure synthetic national scale before a larger public pilot. Live coverage is Charlotte-only; California and search/identity claims are controlled EXAMPLE fixtures. Dataset matching scans at most 500 scoped rows per source; large-corpus indexing/query plans remain future work. No paid service, communications campaign, national crawl, Cheddr or HITT operations were activated.
+
+## Vegas CBD correction - November 21, 2026
+
+Overture now considers explicit whole-word CBD/cannabidiol/hemp business names as well as source categories at both SQL and normalization boundaries. Name-based matches retain category-review evidence in saved observations, API, CSV and the lead drawer; inventory remains unverified. Original source labels and existing canonical location categories are preserved. Broad cannabis/tobacco labels alone do not establish CBD retail.
+
+Completed jobs with source failures now show partial-coverage status in the workflow and results views. Zero-match messaging describes the source/filter/scope result, not the absence of businesses. City scope explicitly means city limits. Browser runs use separate per-run data directories and API readiness, and source-order controls are tested against previously saved settings.
+
+The original Vegas CBD task returned zero Overture matches and four OSM HTTP 502 failures. A new task, `Vegas CBD - corrected matching` (`56d50cdd-5b32-41b7-8b97-e196993e8e9a`), used the same Las Vegas city/source selection with a 200-record cap and eight-operation per-source cap. It returned **17 candidates: 16 Overture, one OSM; 16 new locations and one existing match**. All 17 need category review; one is an ATM listing mentioning a CBD retailer, so these are not 17 verified CBD stores. OSM had three partition errors and remains partial. Provider fees were zero. The original task is retained. See LIVE_VALIDATION.md for exact timing and limits.
+
+The fix adds four unit/native/integration tests and one browser scenario. The final suite has 112 passing tests and eight passing browser scenarios; the strengthened results-page navigation check also passed separately. External infrastructure remains skipped/unverified. No paid calls, owner verification or outreach occurred.

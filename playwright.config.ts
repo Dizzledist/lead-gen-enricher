@@ -6,14 +6,14 @@ export default defineConfig({
   use: { baseURL: 'http://127.0.0.1:3100', headless: true, trace: 'retain-on-failure' },
   webServer: {
     command: 'node scripts/dev.mjs',
-    url: 'http://127.0.0.1:3100',
+    url: 'http://127.0.0.1:3100/api/workspaces/dizzle/snapshot',
     reuseExistingServer: false,
     timeout: 120000,
     env: {
       PORT: '3100',
       API_PORT: '4100',
       API_BASE_URL: 'http://127.0.0.1:4100',
-      DATA_DIR: '.data/e2e',
+      DATA_DIR: `.data/e2e-${process.pid}`,
       RUNTIME_MODE: 'portable',
       LOCAL_DEMO: 'true',
       JOB_STEP_DELAY_MS: '200',

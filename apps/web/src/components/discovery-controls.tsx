@@ -101,10 +101,27 @@ export function JobSourceStats({ job }: { job: DiscoveryJob }) {
     <div className="source-run-stats">
       {job.coveragePartial && (
         <div className="coverage-warning">
-          <strong>Partial geographic coverage</strong>
+          <strong>
+            {job.state === 'completed'
+              ? 'Completed with partial coverage'
+              : 'Partial coverage reported'}
+          </strong>
           <p>
-            Some partitions failed or reached configured limits. The collected records remain
-            available.
+            Some sources or geographic partitions failed or reached configured limits. Results from
+            working sources remain available; this search does not establish complete coverage.
+          </p>
+          {job.warnings?.map((warning) => (
+            <p key={warning}>{warning}</p>
+          ))}
+        </div>
+      )}
+      {job.state === 'completed' && job.recordsFound === 0 && (
+        <div className="coverage-warning">
+          <strong>No matching businesses returned</strong>
+          <p>
+            No matches were returned for the selected categories and geographic scope. This does not
+            establish that no such businesses exist. Review source failures, category evidence and
+            scope before retrying.
           </p>
         </div>
       )}

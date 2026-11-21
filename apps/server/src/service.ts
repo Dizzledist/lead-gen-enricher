@@ -220,7 +220,7 @@ export class BusinessService {
       const leads = (
         await rows<Record<string, unknown>>(
           tx,
-          sql`SELECT l.*,l.score_reasons AS reasons,coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at)) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id),'[]'::jsonb) AS source_evidence FROM store_locations l WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL ORDER BY l.created_at DESC LIMIT 500`,
+          sql`SELECT l.*,l.score_reasons AS reasons,coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at,'categoryMatch',(SELECT o.evidence->'categoryMatch' FROM source_observations o WHERE o.workspace_id=${workspaceId} AND o.source_record_id=s.id ORDER BY o.created_at DESC,o.observed_at DESC,o.id DESC LIMIT 1))) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id),'[]'::jsonb) AS source_evidence FROM store_locations l WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL ORDER BY l.created_at DESC LIMIT 500`,
         )
       ).map((row) => camel<Lead>(row));
       const events = (
@@ -399,11 +399,11 @@ export class BusinessService {
       const result = jobId
         ? await rows<Record<string, unknown>>(
             tx,
-            sql`SELECT l.*,l.score_reasons AS reasons,coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at)) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id),'[]'::jsonb) AS source_evidence FROM store_locations l JOIN discovery_job_leads j ON j.location_id=l.id AND j.workspace_id=l.workspace_id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL AND j.job_id=${jobId} ORDER BY l.name LIMIT 500`,
+            sql`SELECT l.*,l.score_reasons AS reasons,coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at,'categoryMatch',(SELECT o.evidence->'categoryMatch' FROM source_observations o WHERE o.workspace_id=${workspaceId} AND o.source_record_id=s.id ORDER BY o.created_at DESC,o.observed_at DESC,o.id DESC LIMIT 1))) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id),'[]'::jsonb) AS source_evidence FROM store_locations l JOIN discovery_job_leads j ON j.location_id=l.id AND j.workspace_id=l.workspace_id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL AND j.job_id=${jobId} ORDER BY l.name LIMIT 500`,
           )
         : await rows<Record<string, unknown>>(
             tx,
-            sql`SELECT l.*,l.score_reasons AS reasons,coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at)) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id),'[]'::jsonb) AS source_evidence FROM store_locations l WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL ORDER BY l.name LIMIT 500`,
+            sql`SELECT l.*,l.score_reasons AS reasons,coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at,'categoryMatch',(SELECT o.evidence->'categoryMatch' FROM source_observations o WHERE o.workspace_id=${workspaceId} AND o.source_record_id=s.id ORDER BY o.created_at DESC,o.observed_at DESC,o.id DESC LIMIT 1))) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id),'[]'::jsonb) AS source_evidence FROM store_locations l WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL ORDER BY l.name LIMIT 500`,
           );
       return result.map((row) => camel<Lead>(row));
     });
@@ -421,8 +421,8 @@ export class BusinessService {
     await this.authorize(userId, workspaceId, 'export');
     return scoped(this.db, workspaceId, async (tx) => {
       const query = jobId
-        ? sql`SELECT l.*, l.score_reasons AS reasons,(SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at)) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id) AS source_evidence FROM store_locations l JOIN discovery_job_leads j ON j.location_id=l.id AND j.workspace_id=l.workspace_id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL AND j.job_id=${jobId} ORDER BY l.name`
-        : sql`SELECT l.*,score_reasons AS reasons,(SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at)) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id) AS source_evidence FROM store_locations l WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL ORDER BY name`;
+        ? sql`SELECT l.*, l.score_reasons AS reasons,(SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at,'categoryMatch',(SELECT o.evidence->'categoryMatch' FROM source_observations o WHERE o.workspace_id=${workspaceId} AND o.source_record_id=s.id ORDER BY o.created_at DESC,o.observed_at DESC,o.id DESC LIMIT 1))) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id) AS source_evidence FROM store_locations l JOIN discovery_job_leads j ON j.location_id=l.id AND j.workspace_id=l.workspace_id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL AND j.job_id=${jobId} ORDER BY l.name`
+        : sql`SELECT l.*,score_reasons AS reasons,(SELECT jsonb_agg(jsonb_build_object('sourceId',s.source_id,'externalId',s.external_id,'sourceUrl',s.source_url,'license',s.license,'observedAt',s.observed_at,'categoryMatch',(SELECT o.evidence->'categoryMatch' FROM source_observations o WHERE o.workspace_id=${workspaceId} AND o.source_record_id=s.id ORDER BY o.created_at DESC,o.observed_at DESC,o.id DESC LIMIT 1))) FROM source_records s WHERE s.workspace_id=${workspaceId} AND s.location_id=l.id) AS source_evidence FROM store_locations l WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL ORDER BY name`;
       const result = (await rows<Record<string, unknown>>(tx, query)).map((row) =>
         camel<Lead>(row),
       );

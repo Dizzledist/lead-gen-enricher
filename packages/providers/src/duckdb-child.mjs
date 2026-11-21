@@ -8,7 +8,8 @@ import { buildPlacesQuery } from './overture-query.mjs';
 let input = '';
 for await (const chunk of process.stdin) input += chunk;
 if (input.length > 100000) throw new Error('Reader input exceeds limit.');
-const { files, bbox, cursor, pageSize, pattern, extensionDir, tempDir } = JSON.parse(input);
+const { files, bbox, cursor, pageSize, pattern, extensionDir, tempDir, includeCbdNames } =
+  JSON.parse(input);
 if (
   !Array.isArray(files) ||
   files.length > 64 ||
@@ -67,7 +68,12 @@ try {
   await connection.run('LOAD httpfs;');
   await connection.run('SET http_timeout=20; SET http_retries=0;');
   const paths = files.map((file) => "'" + file + "'").join(',');
-  const query = buildPlacesQuery(`read_parquet([${paths}],hive_partitioning=true)`, bbox, pageSize);
+  const query = buildPlacesQuery(
+    `read_parquet([${paths}],hive_partitioning=true)`,
+    bbox,
+    pageSize,
+    includeCbdNames === true,
+  );
   const result = await connection.runAndReadAll(query, [cursor || '', pattern]);
   process.stdout.write(JSON.stringify(result.getRowObjectsJson()));
 } finally {

@@ -7,6 +7,7 @@ import {
   normalizeEmail,
   extractEmails,
   categoryFor,
+  matchDiscoveryCategory,
   matchSourceRecord,
   normalizeOsm,
   normalizeOverture,
@@ -47,6 +48,66 @@ describe('source normalization', () => {
     expect(categoryFor(['e-cigarette'], ['Vape shops'])).toBe('Vape shops');
     expect(categoryFor(['tobacco'], ['Tobacco shops'])).toBe('Tobacco shops');
     expect(categoryFor(['restaurant'], ['Smoke shops'])).toBeNull();
+  });
+  it('retains explicit CBD or hemp business names as review candidates without assuming cannabis means CBD', () => {
+    for (const name of ['EXAMPLE Vapery + CBD', 'EXAMPLE Hemp Market', 'EXAMPLE Cannabidiol Store'])
+      expect(matchDiscoveryCategory(['tobacco_shop'], ['CBD stores'], name)).toMatchObject({
+        category: 'CBD stores',
+        basis: 'business_name',
+        reviewRequired: true,
+        matchedValues: [name],
+      });
+    for (const name of [
+      'EXAMPLE Hempstead Market',
+      'EXAMPLE CBDistrict',
+      'EXAMPLE Cannabis Dispensary',
+    ])
+      expect(matchDiscoveryCategory(['cannabis_dispensary'], ['CBD stores'], name)).toBeNull();
+    expect(matchDiscoveryCategory(['cbd_store'], ['CBD stores'], 'EXAMPLE Retail')).toMatchObject({
+      basis: 'source_category',
+      reviewRequired: false,
+    });
+    expect(
+      matchDiscoveryCategory(['restaurant'], ['Smoke shops'], 'EXAMPLE Smoke Grill'),
+    ).toBeNull();
+  });
+  it('keeps CBD name-match evidence and original taxonomy through Overture and OSM normalization', () => {
+    const cbdContext = { ...context, config: { ...DEFAULT_SEARCH, categories: ['CBD stores'] } };
+    const bytes = Buffer.alloc(21);
+    bytes[0] = 1;
+    bytes.writeUInt32LE(1, 1);
+    bytes.writeDoubleLE(-80.831, 5);
+    bytes.writeDoubleLE(35.209, 13);
+    const record = normalizeOverture(
+      {
+        id: 'EXAMPLE-cbd-name',
+        name: 'EXAMPLE Vapery + CBD',
+        geometry_hex: bytes.toString('hex'),
+        taxonomy_json: JSON.stringify({ primary: 'tobacco_shop', hierarchy: ['shopping'] }),
+      },
+      cbdContext,
+    )!;
+    expect(record.category).toBe('CBD stores');
+    expect(record.categories).toContain('tobacco_shop');
+    expect(record.evidence.categoryMatch).toMatchObject({
+      basis: 'business_name',
+      reviewRequired: true,
+    });
+    const osm = normalizeOsm(
+      {
+        type: 'node',
+        id: 101,
+        lat: 35.209,
+        lon: -80.831,
+        tags: { name: 'EXAMPLE Hemp Market', shop: 'tobacco' },
+      },
+      cbdContext,
+    )!;
+    expect(osm.evidence.categoryMatch).toMatchObject({
+      basis: 'business_name',
+      reviewRequired: true,
+    });
+    expect(osm.raw).toHaveProperty('tags.shop', 'tobacco');
   });
   it('extracts actual OSM tags and preserves missing address components', () => {
     const record = normalizeOsm(

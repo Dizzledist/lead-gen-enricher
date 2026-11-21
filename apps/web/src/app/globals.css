@@ -3245,6 +3245,13 @@ pre {
   color: #9e7c31;
   margin-bottom: 15px;
 }
+.category-review {
+  display: block;
+  color: #8a5a12;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 6px;
+}
 .coverage-warning strong {
   font-size: 0.8rem;
 }

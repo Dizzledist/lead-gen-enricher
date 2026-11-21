@@ -16,7 +16,7 @@ import {
   normalizeEmail,
   normalizePhone,
   normalizeWebsite,
-  categoryFor,
+  matchDiscoveryCategory,
 } from './normalize';
 import { containsCoordinate } from './geography';
 type Stac = {
@@ -77,8 +77,12 @@ export function normalizeOverture(
     ...(taxonomy.alternates ?? []),
     row.basic_category,
   ].filter((v): v is string => typeof v === 'string');
-  const category = categoryFor(categories, context.config.categories);
-  if (!category || !clean(row.name)) return null;
+  const categoryMatch = matchDiscoveryCategory(
+    categories,
+    context.config.categories,
+    clean(row.name),
+  );
+  if (!categoryMatch || !clean(row.name)) return null;
   const addresses = parsed<
     { freeform?: string; locality?: string; region?: string; postcode?: string; country?: string }[]
   >(row.addresses_json, []);
@@ -94,7 +98,7 @@ export function normalizeOverture(
     city: clean(address.locality),
     state: normalizeState(address.region),
     zip: clean(address.postcode).match(/^\d{5}/)?.[0] ?? '',
-    category,
+    category: categoryMatch.category,
     categories,
     website: normalizeWebsite(first('websites_json')),
     phone: normalizePhone(first('phones_json')),
@@ -113,6 +117,7 @@ export function normalizeOverture(
       .filter((v): v is string => !!v),
     operatingStatus: clean(row.operating_status) || null,
     evidence: {
+      categoryMatch,
       existenceConfidence: row.confidence ?? null,
       upstreamSources: parsed(row.sources_json, []),
       release: context.release,
@@ -218,6 +223,7 @@ export async function duckdbRead(
         cursor: context.cursor,
         pageSize: context.pageSize,
         pattern,
+        includeCbdNames: context.config.categories.includes('CBD stores'),
         extensionDir,
         tempDir,
       }),

@@ -145,3 +145,33 @@ California integration fixtures exercise the same legal/DBA/import/matching/cont
 Read-only November 21 probes found no `docker`, `psql` or `redis-server` executable and refused TCP connections on `127.0.0.1:5432` / `127.0.0.1:6379`. External PostgreSQL/PostGIS/Redis were unavailable. Real migrations on that stack, non-superuser forced RLS, distributed lock/worker races, BullMQ persistence/restart/retry and Redis outage recovery were **not executed**. The optional infrastructure test remains skipped. Portable transactions/checkpoints/recovery and fresh in-memory migrations are separately tested and cannot establish distributed production safety.
 
 Final local verification: 108 tests passed, one external infrastructure test skipped; all seven browser scenarios passed. Type/lint/format checks, fresh migration/seed/replay (59 common tables) and production build passed. Provider/model fees were zero. No outreach, campaigns, texts, calls, postcards or contact-database purchase occurred.
+
+## Vegas CBD correction and recheck - November 21, 2026
+
+This follow-up ran in the user's **normal local application database**, unlike the earlier isolated Charlotte pilot. The idle application was restarted to load the tested fix and existing additive Phase 4 migrations. Its prior jobs and canonical locations were retained. No existing task was overwritten.
+
+Original task `19f97648-6597-4275-a559-adcf0dead2a8` (`Vegas CBD`, 11:39-11:44 AM Pacific) selected CBD stores, Las Vegas city, NV, Overture and OSM. Overture release `2026-11-18.0` completed four operations with zero listings because the SQL and normalizer tested source category labels only, ignoring CBD/hemp names. All four OSM operations failed with HTTP 502. The workflow finished but coverage was partial. The saved 25-mile value did not change the selected city boundary.
+
+The corrected query considers explicit whole-word CBD/cannabidiol/hemp names, retains the original taxonomy and uses exact polygon filtering after bounded partition queries. It does not infer CBD retail from broad cannabis/tobacco categories. Name-based candidates require category review; publication is not proof of inventory, ownership or contact verification.
+
+New task `56d50cdd-5b32-41b7-8b97-e196993e8e9a`, `Vegas CBD - corrected matching`, ran **2:14-2:19 PM Pacific**. It preserved city scope and both sources with caps of 200 records and eight logical operations per source.
+
+| Metric                                                       | Measured result                                   |
+| ------------------------------------------------------------ | ------------------------------------------------- |
+| Overture release                                             | 2026-11-18.0                                      |
+| Overture operations / accepted candidates                    | 4 / 16                                            |
+| Overture records filtered out during normalization/geography | 40                                                |
+| OSM operations / accepted candidates                         | 4 / 1                                             |
+| OSM partition errors                                         | 3; final saved error: `The operation was aborted` |
+| Total candidate locations                                    | 17                                                |
+| Newly inserted locations / existing matched location         | 16 / 1                                            |
+| Source duplicate-review candidates                           | 1                                                 |
+| Name-based category-review flags                             | 17                                                |
+| Provider/model fees                                          | $0; infrastructure unmeasured                     |
+| Coverage                                                     | Partial; OSM failures remain visible              |
+
+These are **17 source-backed candidates, not 17 verified CBD retailers**. Examples include CBD American Shaman, CBD Emporium, Hempire Xtractz CBD and The Vapery + CBD. The list also contains `CoinFlip Bitcoin ATM - Hempire Xtractz CBD (Las Vegas)`, an ATM listing mentioning a CBD retailer; it remains explicitly review-required rather than being represented as verified inventory or a proven independent retail store. Shared-address/entity ambiguity is retained for review. Existing canonical categories are not overwritten merely because a subsequent CBD search matches a name.
+
+The new task is visible at `/workspaces/dizzle/leads?jobId=56d50cdd-5b32-41b7-8b97-e196993e8e9a`. Full source runs, original categories/raw observations, category match basis, review flags, job/location associations and audit events persist in the local database. The ignored `artifacts/vegas-cbd-recheck.json` contains both the original summary and corrected job/results. No paid search, contact enrichment provider, email/text/call/postcard or campaign was activated.
+
+Verification: 112 unit/native/integration tests passed; one infrastructure test skipped. Eight browser scenarios passed, followed by a separate passing assertion that waits for the results-page navigation before checking zero-match coverage messaging. Type checking, lint, formatting, fresh migration validation and production build passed. The browser harness now uses a per-run database and API-readiness endpoint, avoiding stale Windows ownership locks and previously saved settings across test runs. External PostgreSQL/PostGIS/Redis validation remains unexecuted.
