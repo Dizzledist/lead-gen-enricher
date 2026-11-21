@@ -24,6 +24,7 @@ import {
   type ResearchClaim,
 } from '@businessos/core';
 import { Button } from './ui/button';
+import { ResearchSources } from './research-sources';
 async function call<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch('/api' + path, {
     ...options,
@@ -79,7 +80,8 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
     [websiteEnabled, setWebsiteEnabled] = useState(true),
     [dnsEnabled, setDnsEnabled] = useState(true),
     [maxPages, setMaxPages] = useState(8),
-    [maxRequests, setMaxRequests] = useState(400);
+    [maxRequests, setMaxRequests] = useState(400),
+    [fullScope, setFullScope] = useState('selected');
   const query = new URLSearchParams({ ...filters, page: String(page) }).toString(),
     base = `/workspaces/${workspaceId}`;
   const load = useCallback(async () => {
@@ -107,13 +109,14 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
       setBusy(false);
     }
   };
-  const create = (mode: string, scope: 'selected' | 'all' = 'selected') =>
+  const create = (mode: string, scope: 'selected' | 'all' = 'selected', fullResearch = false) =>
     act(() =>
       call(base + '/enrichment', {
         method: 'POST',
         headers: { 'idempotency-key': crypto.randomUUID() },
         body: JSON.stringify({
           mode,
+          fullResearch,
           ...(scope === 'selected' && selected.length ? { locationIds: selected } : {}),
           ...(filters.searchId ? { searchId: filters.searchId } : {}),
           maxLeads: 500,
@@ -238,6 +241,8 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
                 ['missing-owner', 'Missing owner'],
                 ['missing-buyer', 'Missing buyer'],
                 ['exhausted', 'Research exhausted'],
+                ['unresolved', 'Unresolved contacts'],
+                ['needs-verification', 'Pending email verification'],
               ].map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -249,7 +254,11 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
             Source/provider
             <select value={filters.source} onChange={(e) => filter('source', e.target.value)}>
               <option value="">All sources</option>
-              <option value="website">Website</option>
+              {['website', 'identity', 'licensing', 'directory', 'profile', 'search'].map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
             </select>
           </label>
           <label>
@@ -315,6 +324,52 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
               Clear search scope
             </Button>
           )}
+        </div>
+        <div className="research-full-action">
+          <label>
+            Full research selection
+            <select
+              aria-label="Full enrichment selection"
+              value={fullScope}
+              onChange={(e) => setFullScope(e.target.value)}
+            >
+              {[
+                ['selected', 'Selected leads'],
+                ['all', 'All leads in workspace / selected search'],
+                ['missing-email', 'Missing email'],
+                ['missing-owner', 'Missing owner'],
+                ['missing-buyer', 'Missing buyer'],
+                ['unresolved', 'Unresolved contacts'],
+                ['verification', 'Needing verification'],
+              ].map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            disabled={busy || (fullScope === 'selected' && !selected.length)}
+            onClick={() =>
+              void create(
+                fullScope === 'missing-email'
+                  ? 'missing'
+                  : fullScope === 'missing-owner'
+                    ? 'owners'
+                    : fullScope === 'missing-buyer'
+                      ? 'buyers'
+                      : fullScope === 'unresolved'
+                        ? 'unresolved'
+                        : fullScope === 'verification'
+                          ? 'verify'
+                          : 'all',
+                fullScope === 'selected' ? 'selected' : 'all',
+                true,
+              )
+            }
+          >
+            Run Full Enrichment
+          </Button>
         </div>
         <div className="research-actions">
           <Button disabled={busy || !selected.length} onClick={() => void create('all')}>
@@ -569,15 +624,51 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
         <section className="card research-providers">
           <h2>Research waterfall</h2>
           <p>A missing owner remains a separate research task after a business inbox is found.</p>
-          {data?.providers.map((p) => (
-            <div key={p.id}>
-              <strong>{p.name}</strong>
-              <span className="label-mini">{p.status}</span>
-              <small>{p.reason}</small>
-            </div>
-          ))}
+          <p>
+            Existing contacts, selected research sources, evidence resolution and optional DNS
+            checks share the same persistent job.
+          </p>
+          <p>
+            Configure the source order, permitted dataset imports and request limits below. Paid
+            APIs remain off.
+          </p>
         </section>
       </div>
+      <ResearchSources
+        workspaceId={workspaceId}
+        onFilter={(value) => filter('filter', value)}
+        onDetail={(locationId) => {
+          const found = data?.leads.find((l) => l.id === locationId);
+          if (found) setDetail(found);
+          else
+            void call<Detail>(base + '/enrichment-detail?locationId=' + locationId)
+              .then((d) =>
+                setDetail({
+                  ...d.location,
+                  name: String(d.location.name ?? ''),
+                  city: String(d.location.city ?? ''),
+                  state: String(d.location.state ?? ''),
+                  address: String(d.location.address ?? ''),
+                  category: String(d.location.category ?? ''),
+                  website: typeof d.location.website === 'string' ? d.location.website : null,
+                  phone: typeof d.location.phone === 'string' ? d.location.phone : null,
+                  email: typeof d.location.email === 'string' ? d.location.email : null,
+                  is_example: d.location.is_example === true,
+                  id: locationId,
+                  emails: [],
+                  people: [],
+                  phones: [],
+                  sources: [],
+                  fields: {},
+                  status: 'pending',
+                  classification: '',
+                  cost_cents: 0,
+                  last_researched: null,
+                } as EnrichmentLead),
+              )
+              .catch((e) => setError(e.message));
+        }}
+      />
       {detail && (
         <ContactDetail
           lead={detail}
@@ -714,9 +805,11 @@ function ContactDetail({
               <label>
                 Role
                 <select name="role" defaultValue={p.role}>
-                  {['owner', 'buyer', 'manager', 'registered_agent', 'unknown'].map((role) => (
-                    <option key={role}>{role}</option>
-                  ))}
+                  {['owner', 'buyer', 'manager', 'officer', 'registered_agent', 'unknown'].map(
+                    (role) => (
+                      <option key={role}>{role}</option>
+                    ),
+                  )}
                 </select>
               </label>
               <span>Review: {p.review_status}</span>
@@ -819,7 +912,9 @@ function ContactDetail({
             <p>{e.claim.excerpt}</p>
             <small>
               Business identity {e.claim.businessConfidence} · Person-to-business{' '}
-              {e.claim.personConfidence} · Contact-to-person {e.claim.contactConfidence}
+              {e.claim.personConfidence} · Person-to-role {e.claim.roleConfidence ?? 0} ?
+              Email-to-business {e.claim.emailBusinessConfidence ?? 0} ? Email-to-person{' '}
+              {e.claim.contactConfidence}
             </small>
             <small>
               {e.claim.method} · {new Date(e.claim.retrievedAt).toLocaleString()} ·{' '}

@@ -1,4 +1,4 @@
-> Current extension: [Phase 3 contact research request](PHASE3_SPEC.md). Phase 1 and Phase 2 behavior is preserved.
+> Current extension: [Phase 4 research coverage request](PHASE4_SPEC.md). Phases 1?3 behavior is preserved. See [phase status](PHASE_STATUS.md) for implementation and limits.
 
 # MASTER BUILD PROMPT #1
 

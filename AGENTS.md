@@ -3,7 +3,7 @@
 Read docs/PROJECT_SPEC.md, docs/PHASE_STATUS.md, and docs/DECISIONS.md before changing scope.
 
 - Work on a feature branch. Keep the application runnable. Do not overwrite user changes.
-- Phase 3 permits explicitly selected public website research and DNS checks alongside the Phase 2 public discovery adapters. Preserve Phase 1 mock mode and keep it separate from real data. Never invent collected businesses, owners, emails, verification, or business performance. Keep `isExample`, EXAMPLE labels, reserved `.example` domains, and source evidence throughout UI and export for fixtures.
+- Phase 4 permits configured public website research, DNS checks and reviewed licensed CSV/JSON imports alongside the Phase 2 public discovery adapters. Read docs/PHASE4_SPEC.md for the current scope. Search and commercial live calls remain hard disabled. Preserve Phase 1 mock mode and keep it separate from real data. Never invent collected businesses, owners, emails, verification, or business performance. Keep `isExample`, EXAMPLE labels, reserved `.example` domains, and source evidence throughout UI and export for fixtures.
 - No paid provider calls or live emails, texts, calls, AI voice, or postcards. Changing an environment variable must not enable them.
 - Never bypass source access restrictions, authentication, paywalls, CAPTCHAs, explicit blocking, or provider policies. Review actual access terms before building a crawler.
 - Workspace membership and permissions must be checked at the service boundary. Every business query must have a workspace predicate and use a transaction-local RLS context. Use composite tenant foreign keys. Never trust workspace or actor identifiers from the browser.

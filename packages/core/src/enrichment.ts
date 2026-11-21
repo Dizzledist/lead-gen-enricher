@@ -1,16 +1,18 @@
 import { z } from 'zod';
+import { ProviderId, ResearchSettings, FailureCategory } from './research-coverage';
 export const EnrichmentRequest = z.object({
   locationIds: z.array(z.string().min(1)).max(500).optional(),
   searchId: z.string().optional(),
-  mode: z.enum(['all', 'missing', 'owners', 'verify', 'retry']).default('missing'),
+  mode: z
+    .enum(['all', 'missing', 'owners', 'verify', 'retry', 'buyers', 'unresolved'])
+    .default('missing'),
   maxLeads: z.number().int().min(1).max(500).default(50),
   maxPages: z.number().int().min(2).max(15).default(8),
   maxRequests: z.number().int().min(2).max(2000).default(400),
   budgetCents: z.literal(0).default(0),
-  providers: z
-    .array(z.enum(['website', 'verification']))
-    .max(2)
-    .default(['website', 'verification']),
+  providers: z.array(ProviderId).max(15).default(['website', 'verification']),
+  researchSettings: ResearchSettings.optional(),
+  fullResearch: z.boolean().default(false),
 });
 export type EnrichmentConfig = z.infer<typeof EnrichmentRequest>;
 export const ResearchClaim = z.object({
@@ -18,11 +20,17 @@ export const ResearchClaim = z.object({
   value: z.string().min(1).max(2000),
   original: z.string().max(2000),
   person: z.string().max(150).nullable().default(null),
-  role: z.enum(['owner', 'buyer', 'manager', 'registered_agent', 'unknown']).default('unknown'),
+  role: z
+    .enum(['owner', 'buyer', 'manager', 'officer', 'registered_agent', 'unknown'])
+    .default('unknown'),
   association: z.enum(['business', 'person', 'unconfirmed', 'third_party']),
   businessConfidence: z.number().int().min(0).max(100),
   personConfidence: z.number().int().min(0).max(100).default(0),
   contactConfidence: z.number().int().min(0).max(100).default(0),
+  roleConfidence: z.number().int().min(0).max(100).default(0),
+  emailBusinessConfidence: z.number().int().min(0).max(100).default(0),
+  provider: z.string().max(80).optional(),
+  classificationReason: z.string().max(500).optional(),
   sourceUrl: z.string().url(),
   title: z.string().max(300),
   method: z.string().max(100),
@@ -42,6 +50,13 @@ export const ResearchPage = z.object({
   depth: z.number().int(),
   bytes: z.number().int(),
   policyText: z.string().max(100000).optional(),
+  originalUrl: z.string().optional(),
+  finalUrl: z.string().nullable().optional(),
+  httpStatus: z.number().int().nullable().optional(),
+  failureCategory: FailureCategory.optional(),
+  retryEligible: z.boolean().optional(),
+  rendered: z.boolean().optional(),
+  identityText: z.string().max(12000).optional(),
 });
 export type ResearchPage = z.infer<typeof ResearchPage>;
 export const WebsiteResult = z.object({

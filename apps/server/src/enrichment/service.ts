@@ -5,6 +5,7 @@ import {
   EnrichmentRequest,
   canonicalJson,
   contactClassification,
+  PAID_RESEARCH,
   type EnrichmentLead,
   type EnrichmentSnapshot,
   type EnrichmentBatch,
@@ -13,6 +14,7 @@ import { researchProviders } from '@businessos/providers';
 import { rows, scoped, sql, type Database, type Executor } from '@businessos/db';
 import { BusinessService } from '../service';
 import { researchAudit } from './store';
+import { storedResearchSettings } from './coverage-service';
 export class EnrichmentService {
   private business: BusinessService;
   constructor(private db: Database) {
@@ -21,6 +23,17 @@ export class EnrichmentService {
   async create(userId: string, workspaceId: string, input: unknown, key: string) {
     await this.business.authorize(userId, workspaceId, 'enrichment:manage');
     const config = EnrichmentRequest.parse(input);
+    const saved = await storedResearchSettings(this.db, workspaceId);
+    config.researchSettings = saved.settings;
+    if (config.fullResearch) config.providers = [...saved.settings.enabled];
+    if (config.providers.some((id) => PAID_RESEARCH.has(id)))
+      throw new AppError(
+        'PAID_EXECUTION_DISABLED',
+        'Live paid research is disabled in this phase.',
+        422,
+      );
+    config.providers = config.providers.filter((id) => saved.settings.enabled.includes(id));
+    config.maxRequests = Math.min(config.maxRequests, saved.settings.maxRequestsPerJob);
     if (!key || key.length > 150)
       throw new AppError('IDEMPOTENCY_REQUIRED', 'Provide an idempotency key.');
     return scoped(this.db, workspaceId, async (tx) => {
@@ -52,14 +65,14 @@ export class EnrichmentService {
       }
       const locations = await rows<{ id: string; is_example: boolean }>(
         tx,
-        sql`SELECT l.id,l.is_example FROM store_locations l LEFT JOIN research_profiles p ON p.location_id=l.id AND p.workspace_id=l.workspace_id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL AND (${!config.locationIds} OR l.id IN (SELECT jsonb_array_elements_text(${JSON.stringify(config.locationIds ?? [])}::jsonb))) AND (${!config.searchId} OR EXISTS(SELECT 1 FROM discovery_job_leads dl WHERE dl.workspace_id=${workspaceId} AND dl.location_id=l.id AND dl.job_id=${config.searchId ?? ''})) AND (${config.mode !== 'missing'} OR NOT EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND e.review_status<>'rejected')) AND (${config.mode !== 'retry'} OR p.status IN ('failed','partially_completed') OR EXISTS(SELECT 1 FROM enrichment_jobs j WHERE j.workspace_id=${workspaceId} AND j.location_id=l.id AND j.state='failed')) ORDER BY l.created_at DESC LIMIT ${config.maxLeads}`,
+        sql`SELECT l.id,l.is_example FROM store_locations l LEFT JOIN research_profiles p ON p.location_id=l.id AND p.workspace_id=l.workspace_id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL AND (${!config.locationIds} OR l.id IN (SELECT jsonb_array_elements_text(${JSON.stringify(config.locationIds ?? [])}::jsonb))) AND (${!config.searchId} OR EXISTS(SELECT 1 FROM discovery_job_leads dl WHERE dl.workspace_id=${workspaceId} AND dl.location_id=l.id AND dl.job_id=${config.searchId ?? ''})) AND (${config.mode !== 'missing'} OR NOT EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND e.review_status<>'rejected')) AND (${config.mode !== 'retry'} OR p.status IN ('failed','partially_completed') OR EXISTS(SELECT 1 FROM enrichment_jobs j WHERE j.workspace_id=${workspaceId} AND j.location_id=l.id AND j.state='failed')) AND (${config.mode !== 'owners' || !!config.locationIds} OR NOT EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.role='owner' AND c.name IS NOT NULL AND c.review_status<>'rejected')) AND (${config.mode !== 'buyers' || !!config.locationIds} OR NOT EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.role='buyer' AND c.name IS NOT NULL AND c.review_status<>'rejected')) AND (${config.mode !== 'unresolved'} OR p.status IS NULL OR p.status NOT IN ('completed','research_complete')) ORDER BY l.created_at DESC LIMIT ${config.maxLeads}`,
       );
       if (!locations.length)
         throw new AppError('NO_LEADS', 'No eligible leads match the selection.', 422);
       if (config.mode === 'retry')
         for (const location of locations)
           await tx.execute(
-            sql`UPDATE research_attempts SET retry_after=now() WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND status IN ('failed','limited')`,
+            sql`UPDATE research_attempts SET retry_after=now() WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND (status='limited' OR (status='failed' AND (provider<>'website' OR EXISTS(SELECT 1 FROM jsonb_array_elements(result->'pages') p WHERE p->>'retryEligible'='true'))))`,
           );
       if (
         config.locationIds &&
@@ -125,7 +138,7 @@ export class EnrichmentService {
           sql`UPDATE enrichment_jobs SET state='queued',lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state IN ('failed','partially_completed')`,
         );
         await tx.execute(
-          sql`UPDATE research_attempts SET retry_after=now() WHERE workspace_id=${workspaceId} AND location_id IN (SELECT location_id FROM enrichment_jobs WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state='queued') AND status IN ('failed','limited')`,
+          sql`UPDATE research_attempts SET retry_after=now() WHERE workspace_id=${workspaceId} AND location_id IN (SELECT location_id FROM enrichment_jobs WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state='queued') AND (status='limited' OR (status='failed' AND (provider<>'website' OR EXISTS(SELECT 1 FROM jsonb_array_elements(result->'pages') p WHERE p->>'retryEligible'='true'))))`,
         );
       } else
         await tx.execute(
@@ -169,7 +182,7 @@ export class EnrichmentService {
       const all = await rows<EnrichmentLead & { full_count: number }>(
         tx,
         sql`WITH records AS (SELECT l.id,l.name,l.city,l.state,l.address,l.category,l.website,l.phone,CASE WHEN EXISTS(SELECT 1 FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=l.id AND e.email=l.email AND e.review_status='rejected') THEN NULL ELSE l.email END AS email,l.is_example,coalesce(p.status,'pending') AS status,p.last_researched,coalesce(p.fields,'{}'::jsonb) AS fields,coalesce(p.classification,'Unverified business email') AS classification,coalesce(p.cost_cents,0) AS cost_cents,
-    coalesce((SELECT jsonb_agg(jsonb_build_object('id',e.id,'email',e.email,'kind',e.kind,'association',e.association,'verification_status',e.verification_status,'verified_at',e.verified_at,'source_url',e.source_url,'person_name',c.name,'role',c.role,'business_confidence',e.business_confidence,'person_confidence',e.person_confidence,'contact_confidence',e.contact_confidence,'deliverability',e.deliverability,'review_status',e.review_status)) FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=l.id AND e.review_status<>'rejected' AND c.review_status<>'rejected'),'[]'::jsonb) AS emails,
+    coalesce((SELECT jsonb_agg(jsonb_build_object('id',e.id,'email',e.email,'kind',e.kind,'association',e.association,'verification_status',e.verification_status,'verified_at',e.verified_at,'source_url',e.source_url,'person_name',c.name,'role',c.role,'business_confidence',e.business_confidence,'person_confidence',e.person_confidence,'role_confidence',c.role_confidence,'email_business_confidence',e.email_business_confidence,'contact_confidence',e.contact_confidence,'deliverability',e.deliverability,'review_status',e.review_status)) FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=l.id AND e.review_status<>'rejected' AND c.review_status<>'rejected'),'[]'::jsonb) AS emails,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'role',c.role,'identity_confidence',c.identity_confidence,'evidence',c.evidence,'review_status',c.review_status)) FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.name IS NOT NULL AND c.review_status<>'rejected'),'[]'::jsonb) AS people,
     coalesce((SELECT jsonb_agg(jsonb_build_object('number',ph.number,'classification',ph.classification,'verification_status',ph.verification_status)) FROM contact_phones ph JOIN contacts c ON c.id=ph.contact_id AND c.workspace_id=ph.workspace_id WHERE ph.workspace_id=${workspaceId} AND c.location_id=l.id AND c.review_status<>'rejected'),'[]'::jsonb) AS phones,
     coalesce((SELECT jsonb_agg(DISTINCT a.provider) FROM research_attempts a WHERE a.workspace_id=${workspaceId} AND a.location_id=l.id),'[]'::jsonb) AS sources
@@ -184,7 +197,7 @@ export class EnrichmentService {
      WHEN 'missing-owner' THEN NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r.people) e WHERE e->>'role'='owner')
      WHEN 'missing-buyer' THEN NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r.people) e WHERE e->>'role'='buyer')
      WHEN 'missing-email' THEN r.email IS NULL AND jsonb_array_length(r.emails)=0
-     WHEN 'exhausted' THEN r.status='research_exhausted' ELSE false END))
+     WHEN 'exhausted' THEN r.status='research_exhausted' WHEN 'unresolved' THEN r.status NOT IN ('completed','research_complete') WHEN 'needs-verification' THEN EXISTS(SELECT 1 FROM jsonb_array_elements(r.emails) e WHERE e->>'deliverability'='unknown') ELSE false END))
     SELECT *,count(*) OVER()::int AS full_count FROM filtered LIMIT ${config.pageSize} OFFSET ${(config.page - 1) * config.pageSize}`,
       );
       const jobs = await rows<EnrichmentBatch>(
@@ -261,7 +274,9 @@ export class EnrichmentService {
         decision: z.enum(['confirmed', 'rejected', 'unreviewed']),
         name: z.string().min(2).max(150).optional(),
         email: z.email().max(254).optional(),
-        role: z.enum(['owner', 'buyer', 'manager', 'registered_agent', 'unknown']).optional(),
+        role: z
+          .enum(['owner', 'buyer', 'manager', 'officer', 'registered_agent', 'unknown'])
+          .optional(),
         personId: z.string().nullable().optional(),
         association: z.enum(['business', 'person', 'unconfirmed', 'third_party']).optional(),
         note: z.string().min(3).max(1000),

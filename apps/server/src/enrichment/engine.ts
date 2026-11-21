@@ -5,6 +5,8 @@ import {
   EnrichmentRequest,
   ResearchClaim,
   contactClassification,
+  ResearchSettings,
+  classifyResearchFailure,
   type EnrichmentConfig,
   type ResearchPage,
   type WebsiteResult,
@@ -15,6 +17,8 @@ import {
   SourceError,
   type WebsiteOptions,
   type EmailCheck,
+  type SearchApi,
+  evaluateWebsiteClaims,
 } from '@businessos/providers';
 import { rows, scoped, sql, schema, type Database, type Executor } from '@businessos/db';
 import { type AgentDefinition } from '@businessos/agents';
@@ -23,11 +27,13 @@ import {
   WebsiteOutput,
   ClaimOutput,
 } from '../../../../packages/agents/src/enrichment';
-import { digest, persistClaims, researchAudit, savePage } from './store';
+import { digest, persistClaims, researchAudit, savePage, saveWebsiteAttempt } from './store';
+import { processResearchStages, coverageFields, type StageContext } from './research-workflow';
 export type EnrichmentRuntime = {
   website: (options: WebsiteOptions) => Promise<WebsiteResult>;
   verify: (email: string, signal: AbortSignal) => Promise<EmailCheck>;
   fixtures?: boolean;
+  search?: SearchApi;
 };
 export const enrichmentRuntime = (): EnrichmentRuntime => ({
   website: researchWebsite,
@@ -44,6 +50,7 @@ type Location = {
   is_example: boolean;
   state: string;
   city: string;
+  address: string;
 };
 type Job = {
   id: string;
@@ -122,7 +129,7 @@ export async function runEnrichmentBatch(
   const candidates = await scoped(db, workspaceId, (tx) =>
     rows<{ id: string }>(
       tx,
-      sql`SELECT j.id FROM enrichment_jobs j JOIN enrichment_batches b ON b.id=j.batch_id AND b.workspace_id=j.workspace_id WHERE j.workspace_id=${workspaceId} AND j.batch_id=${batchId} AND b.state='running' AND (j.state='queued' OR (j.state='running' AND j.lease_until<now())) ORDER BY j.created_at`,
+      sql`SELECT j.id FROM enrichment_jobs j JOIN enrichment_batches b ON b.id=j.batch_id AND b.workspace_id=j.workspace_id WHERE j.workspace_id=${workspaceId} AND j.batch_id=${batchId} AND b.state='running' AND (j.state='queued' OR (j.state='running' AND j.lease_until<now())) ORDER BY EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.location_id=j.location_id AND c.review_status<>'rejected' AND e.review_status<>'rejected'),j.created_at,j.id`,
     ),
   );
   for (const candidate of candidates)
@@ -270,141 +277,220 @@ export async function runEnrichmentLead(
       await persistClaims(tx, workspaceId, location, initialClaims);
     });
     let websiteResult: WebsiteResult = { pages: [], requests: 0, limited: false, remaining: [] },
-      websiteState = 'not_applicable';
+      websiteState = 'not_applicable',
+      websiteCached = false;
+    const settings = ResearchSettings.parse(job.config.researchSettings ?? {}),
+      ordered = settings.order.filter((p) => job.config.providers.includes(p));
+    const beforeRequest: StageContext['beforeRequest'] = async (host) => {
+      for (;;) {
+        signal.throwIfAborted();
+        const reserved = await scoped(db, workspaceId, async (tx) => {
+          await active(tx);
+          const [budget] = await rows<{ requests: number }>(
+            tx,
+            sql`SELECT requests FROM enrichment_batches WHERE workspace_id=${workspaceId} AND id=${job.batch_id} FOR UPDATE`,
+          );
+          const [lead] = await rows<{ requests: number }>(
+            tx,
+            sql`SELECT requests FROM enrichment_jobs WHERE workspace_id=${workspaceId} AND id=${id}`,
+          );
+          if (
+            budget.requests >= job.config.maxRequests ||
+            lead.requests >=
+              Math.min(settings.maxRequestsPerBusiness, settings.maxRequestsPerProvider)
+          )
+            throw new SourceError('BUDGET_LIMIT', 'Research request budget reached.');
+          const lease = await rows(
+            tx,
+            sql`INSERT INTO provider_leases(source_id,owner,expires_at,next_request_at) VALUES(${`research-host:${host}`},${token},now()+interval '30 seconds',now()+interval '1500 milliseconds') ON CONFLICT(source_id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at,next_request_at=excluded.next_request_at WHERE (provider_leases.owner=${token} OR provider_leases.expires_at<now()) AND provider_leases.next_request_at<=now() RETURNING source_id`,
+          );
+          if (!lease.length) return false;
+          await tx.execute(
+            sql`UPDATE enrichment_batches SET requests=requests+1 WHERE workspace_id=${workspaceId} AND id=${job.batch_id}`,
+          );
+          await tx.execute(
+            sql`UPDATE enrichment_jobs SET requests=requests+1 WHERE workspace_id=${workspaceId} AND id=${id} AND lease_token=${token}`,
+          );
+          return true;
+        });
+        if (reserved) return;
+        await sleep(200, signal);
+      }
+    };
+    const context: StageContext = {
+      db,
+      workspaceId,
+      jobId: id,
+      location,
+      signal,
+      settings,
+      active,
+      grant: (agent, tool) => enrichmentGrants(db, workspaceId, agent, tool),
+      website: runtime.website,
+      beforeRequest,
+      search: runtime.search,
+      fixtures: runtime.fixtures,
+    };
+    const websiteIndex = ordered.indexOf('website');
+    if (job.mode !== 'verify')
+      await processResearchStages(
+        websiteIndex < 0 ? ordered : ordered.slice(0, websiteIndex),
+        context,
+      );
     const fingerprint = digest({
       website: location.website,
       name: location.name,
       city: location.city,
       state: location.state,
-      version: 2,
+      version: 3,
     });
-    if (
-      job.mode !== 'verify' &&
-      job.config.providers.includes('website') &&
-      location.website &&
-      (!location.is_example || runtime.fixtures)
-    ) {
-      const [cached] = await scoped(db, workspaceId, (tx) =>
-        rows<{ result: WebsiteResult; status: string }>(
-          tx,
-          sql`SELECT result,status FROM research_attempts WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND provider='website' AND input_hash=${fingerprint} AND retry_after>now() AND status IN ('success','restricted','limited','failed')`,
-        ),
-      );
-      if (cached) {
-        websiteResult = cached.result;
-        websiteState = cached.status;
-      } else {
+    try {
+      if (
+        job.mode !== 'verify' &&
+        job.config.providers.includes('website') &&
+        location.website &&
+        (!location.is_example || runtime.fixtures)
+      ) {
+        const [cached] = await scoped(db, workspaceId, (tx) =>
+          rows<{ result: WebsiteResult; status: string }>(
+            tx,
+            sql`SELECT result,status FROM research_attempts WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND provider='website' AND input_hash=${fingerprint} AND retry_after>now() AND status IN ('success','restricted','limited','failed','permanent_failure')`,
+          ),
+        );
+        if (cached) {
+          websiteCached = true;
+          websiteResult = cached.result;
+          websiteState = cached.status;
+        } else {
+          const authorization = await enrichmentGrants(
+            db,
+            workspaceId,
+            'dizzle-website',
+            'research.website',
+          );
+          const pages = await scoped(db, workspaceId, (tx) =>
+            rows<{ page: ResearchPage }>(
+              tx,
+              sql`SELECT page FROM research_pages WHERE workspace_id=${workspaceId} AND job_id=${id}`,
+            ),
+          );
+          websiteResult = await researchWithHarness(
+            'research.website',
+            { locationId: location.id, website: location.website },
+            WebsiteOutput,
+            () =>
+              runtime.website({
+                website: location.website!,
+                maxPages: job!.config.maxPages,
+                signal,
+                cached: pages.map((p) => p.page),
+                allowRendering: settings.allowRendering,
+                maxRetries: settings.maxRetries,
+                beforeRequest,
+                onPage: async (page) => {
+                  await scoped(db, workspaceId, async (tx) => {
+                    await active(tx);
+                    await savePage(tx, workspaceId, id, location.id, page);
+                  });
+                },
+              }),
+            authorization,
+            workspaceId,
+            signal,
+          );
+          websiteState = websiteResult.pages.some((p) => p.status === 'restricted')
+            ? 'restricted'
+            : websiteResult.limited
+              ? 'limited'
+              : websiteResult.pages.some((p) => p.status === 'failed')
+                ? websiteResult.pages.some((p) => p.retryEligible)
+                  ? 'failed'
+                  : 'permanent_failure'
+                : 'success';
+          await scoped(db, workspaceId, async (tx) => {
+            await active(tx);
+            await tx.execute(
+              sql`INSERT INTO research_attempts(id,workspace_id,location_id,provider,input_hash,status,result,error,retry_after) VALUES(${randomUUID()},${workspaceId},${location.id},'website',${fingerprint},${websiteState},${JSON.stringify(websiteResult)}::jsonb,${
+                websiteResult.pages
+                  .filter((p) => p.error)
+                  .map((p) => p.error)
+                  .join('; ') || null
+              },now()+${websiteState === 'failed' ? 1 : 168}*interval '1 hour') ON CONFLICT(workspace_id,location_id,provider,input_hash) DO UPDATE SET status=excluded.status,result=excluded.result,error=excluded.error,attempted_at=now(),retry_after=excluded.retry_after`,
+            );
+          });
+        }
         const authorization = await enrichmentGrants(
           db,
           workspaceId,
-          'dizzle-website',
-          'research.website',
+          'dizzle-evidence',
+          'research.evaluate',
         );
-        const pages = await scoped(db, workspaceId, (tx) =>
-          rows<{ page: ResearchPage }>(
-            tx,
-            sql`SELECT page FROM research_pages WHERE workspace_id=${workspaceId} AND job_id=${id}`,
-          ),
-        );
-        websiteResult = await researchWithHarness(
-          'research.website',
-          { locationId: location.id, website: location.website },
-          WebsiteOutput,
-          () =>
-            runtime.website({
-              website: location.website!,
-              maxPages: job!.config.maxPages,
-              signal,
-              cached: pages.map((p) => p.page),
-              beforeRequest: async (host) => {
-                for (;;) {
-                  signal.throwIfAborted();
-                  const reserved = await scoped(db, workspaceId, async (tx) => {
-                    await active(tx);
-                    const [budget] = await rows<{ requests: number }>(
-                      tx,
-                      sql`SELECT requests FROM enrichment_batches WHERE workspace_id=${workspaceId} AND id=${job!.batch_id} FOR UPDATE`,
-                    );
-                    const [lead] = await rows<{ requests: number }>(
-                      tx,
-                      sql`SELECT requests FROM enrichment_jobs WHERE workspace_id=${workspaceId} AND id=${id}`,
-                    );
-                    if (
-                      budget.requests >= job!.config.maxRequests ||
-                      lead.requests >= job!.config.maxPages * 4
-                    )
-                      throw new SourceError('BUDGET_LIMIT', 'Research request budget reached.');
-                    const lease = await rows(
-                      tx,
-                      sql`INSERT INTO provider_leases(source_id,owner,expires_at,next_request_at) VALUES(${`research-host:${host}`},${token},now()+interval '30 seconds',now()+interval '1500 milliseconds') ON CONFLICT(source_id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at,next_request_at=excluded.next_request_at WHERE (provider_leases.owner=${token} OR provider_leases.expires_at<now()) AND provider_leases.next_request_at<=now() RETURNING source_id`,
-                    );
-                    if (!lease.length) return false;
-                    await tx.execute(
-                      sql`UPDATE enrichment_batches SET requests=requests+1 WHERE workspace_id=${workspaceId} AND id=${job!.batch_id}`,
-                    );
-                    await tx.execute(
-                      sql`UPDATE enrichment_jobs SET requests=requests+1 WHERE workspace_id=${workspaceId} AND id=${id} AND lease_token=${token}`,
-                    );
-                    return true;
-                  });
-                  if (reserved) return;
-                  await sleep(200, signal);
-                }
-              },
-              onPage: async (page) => {
-                await scoped(db, workspaceId, async (tx) => {
-                  await active(tx);
-                  await savePage(tx, workspaceId, id, location.id, page);
-                });
-              },
-            }),
+        const claims = await researchWithHarness(
+          'research.evaluate',
+          { locationId: location.id },
+          ClaimOutput,
+          async () =>
+            evaluateWebsiteClaims(
+              websiteResult.pages.filter((p) => p.status === 'success').flatMap((p) => p.claims),
+              location.is_example,
+            ),
           authorization,
           workspaceId,
           signal,
         );
-        websiteState = websiteResult.pages.some((p) => p.status === 'restricted')
-          ? 'restricted'
-          : websiteResult.limited
-            ? 'limited'
-            : websiteResult.pages.some((p) => p.status === 'failed')
-              ? 'failed'
-              : 'success';
         await scoped(db, workspaceId, async (tx) => {
           await active(tx);
+          const useful = await persistClaims(tx, workspaceId, location, claims);
+          await saveWebsiteAttempt(
+            tx,
+            workspaceId,
+            id,
+            location.id,
+            location.website!,
+            websiteResult,
+          );
           await tx.execute(
-            sql`INSERT INTO research_attempts(id,workspace_id,location_id,provider,input_hash,status,result,error,retry_after) VALUES(${randomUUID()},${workspaceId},${location.id},'website',${fingerprint},${websiteState},${JSON.stringify(websiteResult)}::jsonb,${
-              websiteResult.pages
-                .filter((p) => p.error)
-                .map((p) => p.error)
-                .join('; ') || null
-            },now()+${websiteState === 'failed' ? 1 : 168}*interval '1 hour') ON CONFLICT(workspace_id,location_id,provider,input_hash) DO UPDATE SET status=excluded.status,result=excluded.result,error=excluded.error,attempted_at=now(),retry_after=excluded.retry_after`,
+            sql`INSERT INTO research_provider_runs(id,workspace_id,job_id,location_id,provider,input_hash,state,requests,new_contacts,result,finished_at) VALUES(${randomUUID()},${workspaceId},${id},${location.id},'website',${fingerprint},${websiteCached ? 'cached' : websiteState === 'restricted' ? 'blocked' : websiteState},${websiteCached ? 0 : websiteResult.requests},${useful},${JSON.stringify({ pages: websiteResult.pages.length, limited: websiteResult.limited })}::jsonb,now()) ON CONFLICT(workspace_id,job_id,provider,input_hash) DO UPDATE SET state=excluded.state,new_contacts=research_provider_runs.new_contacts+excluded.new_contacts,finished_at=now()`,
+          );
+          await tx.execute(
+            sql`UPDATE research_attempts SET useful_count=useful_count+${useful} WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND provider='website' AND input_hash=${fingerprint}`,
           );
         });
       }
-      const authorization = await enrichmentGrants(
-        db,
-        workspaceId,
-        'dizzle-evidence',
-        'research.evaluate',
-      );
-      const claims = await researchWithHarness(
-        'research.evaluate',
-        { locationId: location.id },
-        ClaimOutput,
-        async () =>
-          websiteResult.pages.filter((p) => p.status === 'success').flatMap((p) => p.claims),
-        authorization,
-        workspaceId,
-        signal,
-      );
+    } catch (error) {
+      if (!job.config.fullResearch || error instanceof AppError || error instanceof z.ZodError)
+        throw error;
+      signal.throwIfAborted();
+      const diagnostic = classifyResearchFailure(error);
+      const page: ResearchPage = {
+        url: location.website!,
+        originalUrl: location.website!,
+        finalUrl: null,
+        httpStatus: diagnostic.status,
+        failureCategory: diagnostic.category,
+        retryEligible: diagnostic.retryable,
+        title: '',
+        status: 'failed',
+        error: diagnostic.code + ': ' + diagnostic.message,
+        retrievedAt: new Date().toISOString(),
+        hash: '',
+        claims: [],
+        links: [],
+        depth: 0,
+        bytes: 0,
+      };
+      websiteResult = { pages: [page], requests: 0, limited: true, remaining: [] };
+      websiteState = 'failed';
       await scoped(db, workspaceId, async (tx) => {
         await active(tx);
-        const useful = await persistClaims(tx, workspaceId, location, claims);
+        await savePage(tx, workspaceId, id, location.id, page);
         await tx.execute(
-          sql`UPDATE research_attempts SET useful_count=useful_count+${useful} WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND provider='website' AND input_hash=${fingerprint}`,
+          sql`INSERT INTO research_provider_runs(id,workspace_id,job_id,location_id,provider,input_hash,state,error,finished_at) VALUES(${randomUUID()},${workspaceId},${id},${location.id},'website',${fingerprint},'failed',${JSON.stringify(diagnostic)}::jsonb,now()) ON CONFLICT(workspace_id,job_id,provider,input_hash) DO UPDATE SET state='failed',error=excluded.error,finished_at=now()`,
         );
       });
     }
+    if (job.mode !== 'verify' && websiteIndex >= 0)
+      await processResearchStages(ordered.slice(websiteIndex + 1), context);
     const emails = await scoped(db, workspaceId, (tx) =>
       rows<{
         id: string;
@@ -422,10 +508,11 @@ export async function runEnrichmentLead(
       'dizzle-verification',
       'research.verify',
     );
-    let verificationLimited = emails.length > 30;
+    const verificationCap = Math.min(30, settings.maxRequestsPerProvider);
+    let verificationLimited = emails.length > verificationCap;
     let verificationUsed = false;
     for (const email of job.mode === 'verify' || job.config.providers.includes('verification')
-      ? emails.slice(0, 30)
+      ? emails.slice(0, verificationCap)
       : []) {
       verificationUsed = true;
       if (
@@ -436,6 +523,11 @@ export async function runEnrichmentLead(
         continue;
       const reserved = await scoped(db, workspaceId, async (tx) => {
         await active(tx);
+        const [lead] = await rows<{ requests: number }>(
+          tx,
+          sql`SELECT requests FROM enrichment_jobs WHERE workspace_id=${workspaceId} AND id=${id}`,
+        );
+        if (lead.requests >= settings.maxRequestsPerBusiness) return false;
         const budget = await rows(
           tx,
           sql`UPDATE enrichment_batches SET requests=requests+1 WHERE workspace_id=${workspaceId} AND id=${job.batch_id} AND requests<${job.config.maxRequests} RETURNING id`,
@@ -554,7 +646,7 @@ export async function runEnrichmentLead(
         )
           fields[field] = prior.fields[field];
       const conflicting = owners.length > 1;
-      const state = simulated
+      let state = simulated
         ? 'simulated'
         : partial
           ? 'partially_completed'
@@ -565,8 +657,34 @@ export async function runEnrichmentLead(
             ? 'research_exhausted'
             : 'completed';
       const classification = contactClassification(people, contacts, state);
-      const profileState =
-        job.mode === 'verify' && !partial && prior?.status ? prior.status : state;
+      let profileState = job.mode === 'verify' && !partial && prior?.status ? prior.status : state;
+      if (job.mode !== 'verify' && !simulated) {
+        const coverage = await coverageFields(
+          tx,
+          workspaceId,
+          location.id,
+          settings,
+          ordered,
+          websiteResult.limited || verificationLimited,
+          websiteState,
+        );
+        for (const field of targeted)
+          if (coverage.fields[field]) fields[field] = coverage.fields[field];
+        const unresolved = targeted.filter(
+          (field) =>
+            coverage.fields[field] &&
+            (coverage.fields[field] as { state: string }).state !== 'research_complete',
+        );
+        if (unresolved.length) {
+          state = 'partially_completed';
+          profileState = unresolved.some(
+            (field) =>
+              (coverage.fields[field] as { state: string }).state === 'human_review_required',
+          )
+            ? 'human_review_required'
+            : (coverage.fields[unresolved[0]] as { state: string }).state;
+        }
+      }
       await tx.execute(
         sql`INSERT INTO research_profiles(workspace_id,location_id,status,fields,classification,last_researched) VALUES(${workspaceId},${location.id},${profileState},${JSON.stringify(fields)}::jsonb,${classification},now()) ON CONFLICT(workspace_id,location_id) DO UPDATE SET status=excluded.status,fields=excluded.fields,classification=excluded.classification,last_researched=now()`,
       );

@@ -553,7 +553,7 @@ function App() {
           <div className="demo-banner">
             <span className="demo-tag">SANDBOX</span>
             <span>
-              Phase 3 public discovery and contact research. Real listings and examples are labeled
+              Phase 4 public discovery and research coverage. Real listings and examples are labeled
               separately. Live outreach is disabled.
             </span>
             <LockKeyhole size={14} />
@@ -617,7 +617,7 @@ function App() {
               BusinessOS <b>·</b> A clearer view of your business.
             </span>
             <span>
-              <ShieldCheck size={13} /> Workspace-scoped data <b>·</b> v0.3.0
+              <ShieldCheck size={13} /> Workspace-scoped data <b>·</b> v0.4.0
             </span>
           </footer>
         </main>

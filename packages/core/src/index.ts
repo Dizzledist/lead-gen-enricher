@@ -350,3 +350,4 @@ export type Snapshot = {
   runtimeMode: string;
 };
 export * from './enrichment';
+export * from './research-coverage';

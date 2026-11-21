@@ -17,7 +17,11 @@ async function proxy(req: NextRequest) {
       process.env.API_BASE_URL ?? 'http://127.0.0.1:4000',
     );
     const input = req.method === 'GET' ? undefined : await req.text();
-    if (input && Buffer.byteLength(input) > 32768)
+    if (
+      input &&
+      Buffer.byteLength(input) >
+        (req.nextUrl.pathname.endsWith('/research-import') ? 524288 : 32768)
+    )
       return NextResponse.json({ error: { message: 'Request too large.' } }, { status: 413 });
     const response = await fetch(destination, {
       method: req.method,

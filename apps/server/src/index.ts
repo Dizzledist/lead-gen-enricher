@@ -12,6 +12,7 @@ import { runtimeConfig } from './config';
 import { createQueue, dispatchOutbox } from './queue';
 import { fixtureDiscoveryRuntime } from './discovery/test-fixtures';
 import { EnrichmentService } from './enrichment/service';
+import { CoverageService } from './enrichment/coverage-service';
 import { pendingEnrichment, runEnrichmentBatch } from './enrichment/engine';
 import { fixtureEnrichmentRuntime } from './enrichment/test-fixtures';
 const config = runtimeConfig();
@@ -24,6 +25,7 @@ const fixtureRuntime =
   process.env.BUSINESSOS_TEST_FIXTURES === 'true' ? fixtureDiscoveryRuntime() : undefined;
 const service = new BusinessService(db, fixtureRuntime);
 const enrichment = new EnrichmentService(db);
+const coverage = new CoverageService(db);
 const enrichmentFixtures =
   process.env.BUSINESSOS_TEST_FIXTURES === 'true' ? fixtureEnrichmentRuntime() : undefined;
 const queue = db.mode === 'postgres' ? createQueue() : undefined;
@@ -58,8 +60,8 @@ async function body(req: IncomingMessage) {
   let input = '';
   for await (const chunk of req) {
     input += chunk.toString();
-    if (Buffer.byteLength(input) > 32768)
-      throw new AppError('BODY_TOO_LARGE', 'Request exceeds 32 KB.', 413);
+    if (Buffer.byteLength(input) > (req.url?.endsWith('/research-import') ? 524288 : 32768))
+      throw new AppError('BODY_TOO_LARGE', 'Request exceeds its endpoint byte limit.', 413);
   }
   try {
     return JSON.parse(input || '{}') as Record<string, unknown>;
@@ -93,11 +95,25 @@ const server = createServer(async (req, res) => {
       result = { sources: sourceCatalog, agents };
     else {
       const match = url.pathname.match(
-        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
+        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review|research-settings|research-import|research-report|research-identity-review)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
       );
       if (!match) throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
       const [, workspaceId, resource, jobId, action] = match;
-      if (resource === 'enrichment-export' && req.method === 'GET') {
+      if (resource === 'research-settings' && req.method === 'GET')
+        result = await coverage.settings(userId, workspaceId);
+      else if (resource === 'research-settings' && req.method === 'POST')
+        result = await coverage.configure(userId, workspaceId, await body(req));
+      else if (resource === 'research-import' && req.method === 'POST')
+        result = await coverage.import(userId, workspaceId, await body(req));
+      else if (resource === 'research-report' && req.method === 'GET')
+        result = await coverage.report(
+          userId,
+          workspaceId,
+          url.searchParams.get('locationId') ?? undefined,
+        );
+      else if (resource === 'research-identity-review' && req.method === 'POST')
+        result = await coverage.reviewLink(userId, workspaceId, await body(req));
+      else if (resource === 'enrichment-export' && req.method === 'GET') {
         await service.authorize(userId, workspaceId, 'export');
         const records = [];
         let page = 1;

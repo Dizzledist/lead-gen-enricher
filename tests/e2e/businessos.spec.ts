@@ -1,6 +1,86 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
+test('configures research sources, imports permitted fixture data and runs the full waterfall', async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByRole('checkbox', { name: 'OpenStreetMap', exact: true }).check();
+  const name = 'EXAMPLE Phase 4 ' + Date.now();
+  await page.getByLabel('Search name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Start Search', exact: true }).click();
+  await expect(page.locator('.job-progress')).toContainText(name);
+  await expect(page.locator('.job-progress .status')).toHaveText('completed', { timeout: 30000 });
+  await page.getByRole('link', { name: 'View results' }).click();
+  await page.getByRole('link', { name: 'Research contacts', exact: true }).click();
+  await expect(page.locator('.research-table tbody tr')).toHaveCount(1);
+  const url = new URL(page.url()),
+    jobId = url.searchParams.get('jobId')!,
+    results = await (
+      await page.request.get('/api/workspaces/dizzle/results?jobId=' + jobId)
+    ).json();
+  const lead = results[0];
+  await page.locator('summary').filter({ hasText: 'Configure research waterfall' }).click();
+  await expect(page.getByLabel('Enable Openmart', { exact: true })).toBeDisabled();
+  await page.getByLabel('Maximum requests per job', { exact: true }).fill('250');
+  await page.getByLabel('Move Business registration records earlier', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save Research Sources', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Workspace research settings saved.');
+  await page.getByText('Import permitted business datasets', { exact: true }).click();
+  await page.getByLabel('Dataset source name').fill('EXAMPLE Phase 4 official fixture');
+  await page.getByLabel('Dataset source URL').fill('https://registry.example/');
+  await page.getByLabel('Dataset license').fill('EXAMPLE controlled browser fixture');
+  await page.getByLabel('Research dataset content').fill(
+    JSON.stringify([
+      {
+        id: 'EXAMPLE-phase4-' + Date.now(),
+        legalName: lead.name,
+        entityId: 'EXAMPLE-ENTITY',
+        tradeNames: [],
+        address: lead.address,
+        city: lead.city,
+        state: lead.state,
+        website: lead.website,
+        phone: lead.phone,
+        email: 'coverage@fixture.example',
+        sourceUrl: 'https://registry.example/record',
+        observedAt: new Date().toISOString(),
+        isExample: true,
+        people: [
+          {
+            name: 'Pat Example',
+            role: 'owner',
+            email: 'pat@fixture.example',
+            evidence: 'EXAMPLE documented business owner fixture.',
+          },
+        ],
+      },
+    ]),
+  );
+  await page.getByLabel('Dataset access reviewed').check();
+  await page.getByRole('button', { name: 'Import Dataset', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Dataset imported.');
+  await page.getByLabel('Select this contact page').check();
+  await page.getByRole('button', { name: 'Run Full Enrichment', exact: true }).click();
+  await expect(page.locator('.research-jobs .research-job').first()).toContainText('1 / 1', {
+    timeout: 30000,
+  });
+  await expect(page.locator('.research-table')).toContainText('coverage@fixture.example');
+  await expect(page.locator('.research-table')).toContainText('Pat Example');
+  await page.getByRole('button', { name: 'Refresh coverage', exact: true }).click();
+  await page.getByText('Field-level research report', { exact: true }).click();
+  await expect(page.locator('.field-report').filter({ hasText: lead.name }).first()).toContainText(
+    'awaiting provider configuration',
+  );
+  await page.getByText('Legal entity and association review', { exact: true }).click();
+  await expect(page.locator('.research-coverage')).toContainText('EXAMPLE-ENTITY');
+  await page.screenshot({ path: 'artifacts/phase4-research-sources.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'artifacts/phase4-research-mobile.png', fullPage: true });
+});
+
 test('enriches selected leads, reviews source evidence and exports contact research', async ({
   page,
 }) => {
@@ -41,9 +121,12 @@ test('enriches selected leads, reviews source evidence and exports contact resea
   expect(csv).toContain('EXAMPLE');
   expect(csv).toContain('fixture.example');
   expect(csv).toContain('source_url');
-  await page.locator('.research-table-scroll').evaluate((el) => {
-    el.scrollLeft = 0;
-  });
+  await page
+    .locator('.research-table-scroll')
+    .first()
+    .evaluate((el) => {
+      el.scrollLeft = 0;
+    });
   await page.screenshot({ path: 'artifacts/phase3-enrichment.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(

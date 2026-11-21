@@ -1,11 +1,12 @@
 import { BasicCrawler, Configuration, RequestList, Log, LogLevel } from '@crawlee/basic';
 import robotsParser from 'robots-parser';
-import { load } from 'cheerio';
 import { type ResearchPage, type WebsiteResult } from '@businessos/core';
-import { extractResearch, termsRestricted } from './research-extract';
+import { extractResearch, termsRestricted, accessChallenge } from './research-extract';
 import { ResearchHttp, researchUrl, type ResearchTransport } from './research-http';
 import { SourceError } from './types';
 import { createHash } from 'node:crypto';
+import { classifyResearchFailure } from '@businessos/core';
+import { renderResearchPage } from './research-render';
 export type WebsiteOptions = {
   website: string;
   maxPages: number;
@@ -14,6 +15,8 @@ export type WebsiteOptions = {
   transport?: ResearchTransport;
   beforeRequest?: (host: string) => Promise<void>;
   onPage?: (page: ResearchPage) => Promise<void>;
+  allowRendering?: boolean;
+  maxRetries?: number;
 };
 export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteResult> {
   const root = researchUrl(options.website),
@@ -22,6 +25,8 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
   let requests = 0,
     fatal: unknown,
     limited = false;
+  let lastPageResponse: { url: string; status: number } | null = null,
+    renderAttempted = false;
   const queue = [{ url: root.href, depth: 0 }],
     seen = new Set<string>(),
     policies = new Map<string, ReturnType<typeof robotsParser>>();
@@ -51,9 +56,29 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
   const fetchOne = async (url: string) => {
     options.signal.throwIfAborted();
     const target = researchUrl(url, root.hostname);
-    await options.beforeRequest?.(target.hostname);
-    requests++;
-    return transport.get(target.href, options.signal);
+    for (let attempt = 0; ; attempt++) {
+      await options.beforeRequest?.(target.hostname);
+      requests++;
+      try {
+        const response = await transport.get(target.href, options.signal);
+        if (
+          [429, 500, 502, 503, 504].includes(response.status) &&
+          attempt < (options.maxRetries ?? 0)
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+          continue;
+        }
+        return response;
+      } catch (error) {
+        if (
+          !classifyResearchFailure(error).retryable ||
+          attempt >= (options.maxRetries ?? 0) ||
+          options.signal.aborted
+        )
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, 500 * 2 ** attempt));
+      }
+    }
   };
   const policy = async (origin: string) => {
     if (policies.has(origin)) return policies.get(origin)!;
@@ -79,10 +104,17 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
       hash: createHash('sha256').update(text).digest('hex'),
       policyText: text.slice(0, 100000),
       bytes: res.body.length,
+      httpStatus: res.status,
+      originalUrl: url,
+      finalUrl: target,
+      failureCategory: 'none',
+      retryEligible: false,
     });
     return rules;
   };
   const get = async (value: string, depth: number) => {
+    lastPageResponse = null;
+    renderAttempted = false;
     let url = researchUrl(value, root.hostname);
     for (let hops = 0; hops <= 5; hops++) {
       const rules = await policy(url.origin);
@@ -118,6 +150,7 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
           );
         });
       const res = await fetchOne(url.href);
+      lastPageResponse = { url: url.href, status: res.status };
       if ([301, 302, 303, 307, 308].includes(res.status) && res.location) {
         url = researchUrl(new URL(res.location, url).href, root.hostname);
         continue;
@@ -127,6 +160,7 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
           'HTTP_ERROR',
           `Website returned HTTP ${res.status}.`,
           [429, 500, 502, 503, 504].includes(res.status),
+          res.status,
         );
       let html = res.body.toString('utf8');
       if (res.type.includes('application/pdf')) {
@@ -154,23 +188,79 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
         }
       } else if (!/text\/(html|plain)|application\/xhtml/i.test(res.type))
         throw new SourceError('CONTENT_TYPE', 'Unsupported research content type.');
-      if (
-        /captcha|verify (?:that )?you are human|access denied|enable javascript and cookies to continue/i.test(
-          load(html).text(),
-        )
-      )
+      if (accessChallenge(html))
         throw new SourceError('ACCESS_RESTRICTED', 'Access challenge detected; research stopped.');
-      const page = extractResearch(html, url.href, depth);
+      let page = extractResearch(html, url.href, depth);
       if (
         !page.claims.length &&
         !page.links.length &&
-        load(html)('body').text().trim().length < 40 &&
+        (page.identityText?.trim().length ?? 0) < 40 &&
         !/terms|privacy|conditions/i.test(url.pathname)
-      )
-        throw new SourceError(
-          'INSUFFICIENT_HTML',
-          'No usable public HTML; JavaScript rendering or manual review is required.',
-        );
+      ) {
+        if (options.allowRendering) {
+          renderAttempted = true;
+          const rendered = await renderResearchPage(
+            url.href,
+            res,
+            options.signal,
+            async (target) => {
+              let next = researchUrl(target, root.hostname);
+              for (let redirects = 0; redirects <= 5; redirects++) {
+                const rules = await policy(next.origin);
+                if (
+                  ['BusinessOSResearch', 'ChatGPT-User', 'GPTBot'].some(
+                    (agent) => rules.isAllowed(next.href, agent) === false,
+                  )
+                )
+                  throw new SourceError(
+                    'ROBOTS_RESTRICTED',
+                    'Rendered resource is excluded by robots.',
+                  );
+                const response = await fetchOne(next.href);
+                if ([301, 302, 303, 307, 308].includes(response.status) && response.location) {
+                  next = researchUrl(new URL(response.location, next).href, root.hostname);
+                  continue;
+                }
+                if (
+                  response.type.includes('html') &&
+                  accessChallenge(response.body.toString('utf8'))
+                )
+                  throw new SourceError(
+                    'ACCESS_RESTRICTED',
+                    'Rendered resource presented an access challenge.',
+                  );
+                return response;
+              }
+              throw new SourceError('REDIRECT_LIMIT', 'Rendered resource exceeded redirect limit.');
+            },
+          );
+          researchUrl(rendered.url, root.hostname);
+          html = rendered.html;
+          page = extractResearch(html, rendered.url, depth);
+          page.rendered = true;
+          if (accessChallenge(html))
+            throw new SourceError(
+              'ACCESS_RESTRICTED',
+              'Rendered page presented an access challenge.',
+            );
+        }
+        if (
+          !page.claims.length &&
+          !page.links.length &&
+          (page.identityText?.trim().length ?? 0) < 40
+        )
+          throw new SourceError(
+            'INSUFFICIENT_HTML',
+            'No usable public HTML; JavaScript rendering or manual review is required.',
+          );
+      }
+      Object.assign(page, {
+        originalUrl: value,
+        finalUrl: url.href,
+        httpStatus: res.status,
+        failureCategory: 'none',
+        retryEligible: false,
+      });
       return { page, html };
     }
     throw new SourceError('REDIRECT_LIMIT', 'Redirect chain exceeds five hops.');
@@ -246,15 +336,22 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
             } catch (error) {
               if (options.signal.aborted) throw error;
               const message = error instanceof Error ? error.message : 'Research failed';
-              const code = error instanceof SourceError ? error.code : 'NETWORK_ERROR';
-              await snapshot(
-                empty(
+              const diagnostic = classifyResearchFailure(error),
+                code = error instanceof SourceError ? error.code : diagnostic.code;
+              await snapshot({
+                ...empty(
                   next.url,
                   code.includes('RESTRICT') ? 'restricted' : 'failed',
                   `${code}: ${message}`,
                   next.depth,
                 ),
-              );
+                originalUrl: next.url,
+                finalUrl: lastPageResponse?.url ?? null,
+                httpStatus: diagnostic.status ?? lastPageResponse?.status ?? null,
+                failureCategory: diagnostic.category,
+                retryEligible: diagnostic.retryable,
+                rendered: renderAttempted,
+              });
               if (/TERMS_|ROBOTS_|BUDGET/.test(code)) {
                 limited = true;
                 break;

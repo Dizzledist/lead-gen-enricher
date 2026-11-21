@@ -1,8 +1,14 @@
 import { z } from 'zod';
-import { ResearchClaim, WebsiteResult } from '@businessos/core';
+import { ResearchClaim, WebsiteResult, ProviderId } from '@businessos/core';
 import { executeTool, type AgentDefinition } from './index';
 export async function researchWithHarness<T>(
-  id: 'research.website' | 'research.verify' | 'research.evaluate',
+  id:
+    | 'research.website'
+    | 'research.verify'
+    | 'research.evaluate'
+    | 'research.search'
+    | 'research.identity'
+    | 'research.directory',
   input: unknown,
   output: z.ZodType<T>,
   execute: (input: unknown) => Promise<T>,
@@ -13,7 +19,15 @@ export async function researchWithHarness<T>(
   return executeTool(
     {
       id,
-      input: z.object({ locationId: z.string().min(1) }).passthrough(),
+      input: z
+        .object({
+          locationId: z.string().min(1).max(150),
+          website: z.string().url().optional(),
+          query: z.string().min(1).max(1500).optional(),
+          email: z.string().max(254).optional(),
+          provider: ProviderId.optional(),
+        })
+        .strict(),
       output,
       requiresApproval: false,
       execute,

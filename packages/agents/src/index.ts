@@ -59,13 +59,13 @@ export const agents: AgentDefinition[] = [
     [
       'search',
       'Search Research Agent',
-      [],
+      ['research.search'],
       'Optional search API adapter; disabled without reviewed configuration.',
     ],
     [
       'identity',
       'Business Identity Research Agent',
-      [],
+      ['research.identity', 'research.directory'],
       'State-aware identity interfaces; registered agents are not owners.',
     ],
     [

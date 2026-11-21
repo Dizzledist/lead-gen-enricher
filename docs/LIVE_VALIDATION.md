@@ -1,3 +1,5 @@
+> Current Phase 4 pilot results appear below. Phase 2 and Phase 3 sections are retained as historical baselines.
+
 # Phase 2 live validation
 
 Date: November 21, 2026. These were bounded local evaluations in `.data/live-validation`, separate from the user's normal application database. No nationwide crawl, paid provider call, owner enrichment, verification, or outreach occurred.
@@ -28,7 +30,7 @@ The live Census query for San Diego, California returned GEOID `0666000` and a p
 
 Portable file persistence, exclusive directory ownership, transactional ingestion, pause/resume, stale job recovery, and source-cursor retries are tested locally. Docker, external PostgreSQL/PostGIS, and Redis remain unavailable on this machine. Their infrastructure tests were **not executed**, and the real BullMQ restart/outage path is **unverified here**. Existing Compose/CI definitions remain available for that validation.
 
-## Phase 3 public contact research ? November 21, 2026
+## Phase 3 public contact research - November 21, 2026
 
 Validation used the same 27 real Charlotte locations in `.data/live-validation`, isolated from normal app data. Sixteen records had websites (fourteen unique domains). The final batch allowed five content pages per location and 180 counted operations per job. It completed 27 per-lead attempts with **partial** research coverage and **62 counted website/DNS operations**. Earlier exploratory attempts remain in the database; the figures below use only the final batch's own page checkpoints, not historical successes.
 
@@ -49,9 +51,9 @@ Validation used the same 27 real Charlotte locations in `.data/live-validation`,
 
 Published candidates, with exact evidence URLs:
 
-- `admin1@greenlifeclt.com` ? [Greenlife terms and conditions](https://www.greenlifeclt.com/terms-and-conditions/), business association; MX present, deliverability unknown.
-- `support@kurevapes.com` ? [Kure terms](https://kurevapes.com/terms-conditions/), business association; MX present, deliverability unknown.
-- `guestservices@kuresociety.com` ? [Kure contact page](https://kurevapes.com/contact/), **unconfirmed association** to the selected business because the email domain differs; MX present, deliverability unknown.
+- `admin1@greenlifeclt.com` - [Greenlife terms and conditions](https://www.greenlifeclt.com/terms-and-conditions/), business association; MX present, deliverability unknown.
+- `support@kurevapes.com` - [Kure terms](https://kurevapes.com/terms-conditions/), business association; MX present, deliverability unknown.
+- `guestservices@kuresociety.com` - [Kure contact page](https://kurevapes.com/contact/), **unconfirmed association** to the selected business because the email domain differs; MX present, deliverability unknown.
 
 Kure has two distinct Charlotte locations. The same corporate addresses were observed for each location; three unique new addresses do not mean three people or five distinct contacts. No owner, buyer, purchasing authority, location-specific inbox or outreach consent was inferred.
 
@@ -64,3 +66,82 @@ The initial development pass retrieved two sparse pages as HTTP successes; the f
 Second-state validation uses an EXAMPLE San Diego, California record through the same job, parser, contact persistence and review path. It found controlled fixture roles/emails and retained conflicting-owner review. This establishes state-independent execution, **not live California contact discovery**. All 50 state capability entries exist; no registry transport or nationwide crawl was run.
 
 Full PostgreSQL/PostGIS/Redis/BullMQ failure and race tests remain skipped/unverified locally. Portable claims and recovery tests do not establish distributed production safety.
+
+## Phase 4 public research coverage - November 21, 2026
+
+The existing **27 Charlotte locations** were processed in `.data/live-validation`; the user's normal database was not used. The 20 missing-email records were prioritized. Main batch `fd5f628c-f200-495f-9d09-dbff4c1f7a94` completed all 27 per-lead attempts at about 12:03 PM America/Los_Angeles with partial coverage, not exhausted research. Limits: eight content pages per website, depth two, 2 MB/response, 32 operations/business, 30/provider, 240/job, one transient retry and permitted rendering enabled. Search/commercial execution remained disabled; identity/licensing/directory stages had no licensed data imported and reported unconfigured.
+
+| Metric                                                 | Phase 3 baseline | Phase 4 measured                          |
+| ------------------------------------------------------ | ---------------- | ----------------------------------------- |
+| Businesses processed / website locations attempted     | 27 / 16          | 27 / 16                                   |
+| Locations yielding usable public pages                 | 3                | 7; four recovered                         |
+| Usable pages in the final batch                        | 14               | 35; 21 additional, with a higher page cap |
+| Render attempts / usable rendered pages                | 0 / 0            | 2 / 0; both cross-domain moves stopped    |
+| New unique published email candidates in this phase    | 3                | 5                                         |
+| New candidates currently business-linked / unconfirmed | 2 / 1            | 2 / 3                                     |
+| New owner identities                                   | 0                | 0                                         |
+| New manager / buyer identities                         | 0 / 0            | 0 / 0                                     |
+| Supported person-email matches                         | 0                | 0                                         |
+| Businesses still missing any email candidate           | 20               | 18                                        |
+| Counted website/DNS operations in main batch           | 62               | 82                                        |
+| Provider/model fees                                    | $0               | $0; infrastructure unmeasured             |
+| Mailbox deliverability                                 | Unknown          | Unknown for every address                 |
+
+The four recovered locations are Blue Flowers, McCranie's, Infinity's End and Cali Vapors. Their public HTML contained passive reCAPTCHA/privacy copy that the older classifier treated too broadly as a challenge. Correcting that classification recovered public content without submitting a form, changing identity or bypassing a gate. Counts also reflect the increased page limit; no attribution of the improvement to successful rendering is justified.
+
+### New email candidates and association review
+
+| Address                          | Current association                                         | Supporting page                                                            |
+| -------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `contactblueflowersnc@gmail.com` | Published business inbox; no named person                   | [Blue Flowers](https://www.blueflowersnc.com/)                             |
+| `info@infinitysend.com`          | Published business inbox; no named person                   | [Infinity's End contact page](https://infinitysend.com/pages/contact-us-1) |
+| `pharmacist@blueflowerscbd.com`  | Unconfirmed business association; review required           | [Blue Flowers](https://www.blueflowersnc.com/)                             |
+| `marketing@amvholdings.com`      | Unconfirmed corporate/business association; review required | [Kure privacy policy](https://kurevapes.com/privacy-policy/)               |
+| `service@kuresociety.com`        | Unconfirmed corporate/business association; review required | [Kure privacy policy](https://kurevapes.com/privacy-policy/)               |
+
+Five distinct addresses do not establish five people or five new businesses with email. Kure's two physical locations remain separate and already had published corporate contacts. Three newly observed addresses require association review; none is a supported person-email match. No registered-agent/officer/owner/buyer claim was inferred. Official pages also reconfirmed the existing Cali Vapors `info@calivapors.com` and McCranie's `sales@mccranies.com` addresses; this is publication evidence, not mailbox verification. Syntax/MX checks retain an independent status and cannot establish deliverability, ownership, purchasing authority or consent.
+
+### All 16 logical website attempts
+
+The following table is transcribed from persisted Phase 4 diagnostics. Times are on November 21, 2026, America/Los_Angeles. URLs and HTTP values are captured observations; null means not captured, not an invented status. Phase 3 did not persist complete HTTP/final-URL diagnostics, so its failures were classified from saved page/error evidence without reconstructing missing statuses. Current UI records the full original/final URL, failure category, retry eligibility, timestamp, pages and contact counts; contact counts are evidence outputs rather than unique new people.
+
+| Website / location                   | Original URL                    | Last captured final URL                             | Stored HTTP                  | Phase 4 outcome / usable pages | Auto-retry | Checked (PST) |
+| ------------------------------------ | ------------------------------- | --------------------------------------------------- | ---------------------------- | ------------------------------ | ---------- | ------------- |
+| Apotheca Cannabis Dispensary         | https://apotheca.org/           | https://apotheca.org/                               | 307 (last captured redirect) | response size limit; 0 pages   | No         | 12:02:23      |
+| Blue Flowers                         | http://www.blueflowersnc.com/   | https://www.blueflowersnc.com/loyalty-program       | 200                          | Usable public HTML; 4 pages    | No         | 12:02:38      |
+| Cali Vapors Elite Smoke Shop         | http://www.calivapors.com/      | https://calivapors.com/                             | 200                          | Usable public HTML; 1 pages    | No         | 12:02:50      |
+| Crowntown Dispensary - Central       | https://cltcbd.com/             | Not captured                                        | Unknown                      | redirect failure; 0 pages      | No         | 12:02:24      |
+| Crowntown Dispensary - Noda          | https://cltcbd.com/             | Not captured                                        | Unknown                      | redirect failure; 0 pages      | No         | 12:02:10      |
+| Greenlife Remedies                   | https://www.greenlifeclt.com/   | https://www.greenlifeclt.com/locations/mount-holly/ | 200                          | Usable public HTML; 8 pages    | No         | 12:03:49      |
+| High Life Smoke Shop Central         | http://www.highlifesmokes.com/  | https://www.highlifesmokes.com/                     | 200                          | redirect failure; 0 pages      | No         | 12:02:56      |
+| Infinity's End Smoke Shop            | https://www.infinitysend.com/   | https://infinitysend.com/pages/visit-us             | 200                          | Usable public HTML; 6 pages    | No         | 12:02:06      |
+| Kanna CBD                            | https://kannacbd.org/           | https://kannacbd.org/                               | 301                          | redirect failure; 0 pages      | No         | 12:02:29      |
+| Kure Cbd & Vape (b796d2da)           | https://www.kurevapes.com/      | https://kurevapes.com/ca-privacy-policy/            | 200                          | Usable public HTML; 7 pages    | No         | 12:03:27      |
+| Kure Cbd & Vape (222e395d)           | https://www.kurevapes.com/      | https://kurevapes.com/ca-privacy-policy/            | 200                          | Usable public HTML; 7 pages    | No         | 12:03:10      |
+| Lifted CBD Charlotte                 | http://www.liftedcharlotte.com/ | Not captured                                        | Unknown                      | dns failure; 0 pages           | No         | 12:02:25      |
+| McCranie's                           | http://www.mccranies.com/       | https://mccranies.com/privacy-notice/               | 200                          | Usable public HTML; 2 pages    | No         | 12:03:34      |
+| Smokes N' Stuff                      | http://www.smokesanstuff.com/   | https://www.smokesanstuff.com/                      | 301                          | redirect failure; 0 pages      | No         | 12:03:13      |
+| The Happy Camper Cannabis Dispensary | https://www.beahappycamper.com/ | Not captured                                        | Unknown                      | robots restriction; 0 pages    | No         | 12:02:08      |
+| Happy Camper (thehappycamper.co)     | https://thehappycamper.co/      | https://thehappycamper.co/                          | 200                          | redirect failure; 0 pages      | No         | 12:02:44      |
+
+Apotheca's stored 307 is the last successfully captured redirect, not proof that the oversized response itself was 307. The transport now attaches the actual header status to size-limit errors for future attempts; no additional live request was made to invent missing historical detail. Cross-domain and robots failures are not automatically retried. Greenlife stopped at the eight-page cap and remains partial; its remaining pages require another bounded job.
+
+Phase 3 to Phase 4 diagnosis: Crowntown (two locations), Kanna and Smokes N' Stuff remain cross-domain blocked; Lifted remains DNS `ENOTFOUND`; Apotheca remains size-limited; Be a Happy Camper remains robots-blocked; High Life and thehappycamper.co progressed from sparse HTML to attempted rendering and stopped at cross-domain JavaScript redirects. Greenlife and the two Kure locations retained usable pages. The four prior challenge-classified sites listed above now yielded public HTML. No explicit restriction was bypassed.
+
+### Owner lead checked without promoting a snippet
+
+A public search-index result suggested an owner on [a Greenlife store-tour article](https://www.greenlifeclt.com/take-a-tour-of-our-charlotte-hemp-store/). A bounded supporting-page check used the same permitted crawler: robots returned 200, then the article returned an access challenge and collection stopped. **No owner identity was imported, associated or counted from that snippet.** This separate check used two counted operations, making 84 combined main-batch/support-check operations. No alternate browser, user agent, proxy or authentication was used to evade the block. Evidence is in ignored `artifacts/phase4-public-source-review.json`.
+
+### Remaining gaps and evidence
+
+Eighteen locations still lack an email candidate. Owner, manager/buyer and person-email gaps remain throughout the pilot. Eleven locations have no supplied website. Applicable registration/licensing/directory datasets were unconfigured; search and commercial providers were disabled; social-profile collection was not activated. None of those categories is counted as completed or exhausted. Cross-domain moves require access review, sparse render attempts yielded no usable pages, and blocked pages remain blocked.
+
+Ignored artifacts `phase4-baseline-coverage.json` and `phase4-live-report.json`, source evidence, page checkpoints, provider runs, contact associations and audit trails preserve the measured results locally. `npm run research:live -- --report-only` regenerates the isolated report without website/DNS calls; `--reclassify` is an explicit optional derived-association refresh. Running `npm run research:live` creates another bounded public job and is not required to view the completed results.
+
+California integration fixtures exercise the same legal/DBA/import/matching/contact workflow with reserved EXAMPLE sources. Controlled search fixtures include false positives and supporting-page corroboration. These are not live California or paid provider discoveries. No nationwide throughput or live national coverage claim is made.
+
+### Infrastructure investigation and verification
+
+Read-only November 21 probes found no `docker`, `psql` or `redis-server` executable and refused TCP connections on `127.0.0.1:5432` / `127.0.0.1:6379`. External PostgreSQL/PostGIS/Redis were unavailable. Real migrations on that stack, non-superuser forced RLS, distributed lock/worker races, BullMQ persistence/restart/retry and Redis outage recovery were **not executed**. The optional infrastructure test remains skipped. Portable transactions/checkpoints/recovery and fresh in-memory migrations are separately tested and cannot establish distributed production safety.
+
+Final local verification: 108 tests passed, one external infrastructure test skipped; all seven browser scenarios passed. Type/lint/format checks, fresh migration/seed/replay (59 common tables) and production build passed. Provider/model fees were zero. No outreach, campaigns, texts, calls, postcards or contact-database purchase occurred.

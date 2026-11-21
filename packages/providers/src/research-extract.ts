@@ -62,6 +62,9 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
         association,
         personConfidence: person ? 80 : 0,
         contactConfidence: person ? 80 : 0,
+        roleConfidence: person && role !== 'unknown' ? 80 : 0,
+        emailBusinessConfidence:
+          association === 'business' ? 80 : association === 'person' ? 75 : 35,
       }),
     );
   };
@@ -185,6 +188,18 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
       roles[match[1].toLowerCase()],
     );
   const links: string[] = [];
+  for (const match of text.matchAll(
+    /\b([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2}) is (?:the |a |co-)?(owner|founder|general manager|purchasing manager|buyer)\b/g,
+  ))
+    add(
+      'person',
+      match[1],
+      match[0],
+      'explicit-role-statement',
+      match[0],
+      match[1],
+      roles[match[2]],
+    );
   $('a[href]').each((_i, e) => {
     try {
       const target = new URL($(e).attr('href')!, url);
@@ -226,10 +241,46 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
     links: [...new Set(links)].slice(0, 100),
     depth,
     bytes: Buffer.byteLength(html),
+    identityText: text.slice(0, 12000),
   };
 }
 export function termsRestricted(text: string) {
   return /(?:may not|must not|prohibit(?:ed|s)?|not (?:allowed|permitted)|do not|unauthori[sz]ed)[^.\n]{0,180}(?:scrap|crawl|automat(?:ed|ic)|data min|robot)|(?:scrap|crawl|automat(?:ed|ic)|data min|robot)[^.\n]{0,180}(?:prohibit|not (?:allowed|permitted)|forbidden)/i.test(
     load(text).text(),
   );
+}
+export function accessChallenge(html: string) {
+  const $ = load(html);
+  $('script,style,noscript').remove();
+  const text = $('body').text().replace(/\s+/g, ' ').trim(),
+    title = $('title').text();
+  // A public contact form mentioning reCAPTCHA is not an access challenge.
+  return (
+    /verify (?:that )?you are human|checking your browser|complete (?:the |this )?(?:security check|captcha)|access denied|unusual traffic|enable javascript and cookies to continue|verify your age|confirm (?:that )?you are (?:at least )?(?:18|21)|sign in to continue|log in to (?:view|continue)|subscribe to (?:read|continue)/i.test(
+      text,
+    ) || /^\s*(just a moment|attention required|access denied|are you (?:a )?human)/i.test(title)
+  );
+}
+export function evaluateWebsiteClaims(claims: ResearchClaim[], isExample: boolean) {
+  return claims.map((claim) => {
+    if (isExample || claim.kind !== 'email' || claim.association === 'third_party') return claim;
+    const domain = claim.value.split('@')[1]?.toLowerCase(),
+      host = new URL(claim.sourceUrl).hostname.replace(/^www\./, '');
+    const webmail =
+      /^(gmail|googlemail|yahoo|outlook|hotmail|aol|icloud|protonmail|proton)\.(com|me)$/i.test(
+        domain ?? '',
+      );
+    if (
+      domain &&
+      (domain === host || domain.endsWith('.' + host) || host.endsWith('.' + domain) || webmail)
+    )
+      return claim;
+    return ResearchClaim.parse({
+      ...claim,
+      association: claim.person && claim.association === 'person' ? 'person' : 'unconfirmed',
+      emailBusinessConfidence: 35,
+      classificationReason:
+        'Published on the business website, but the email domain differs. Business association requires corroboration.',
+    });
+  });
 }

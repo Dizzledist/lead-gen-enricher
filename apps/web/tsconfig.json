@@ -33,7 +33,9 @@
     ".next-phase2-build/types/**/*.ts",
     ".next-phase2-build/dev/types/**/*.ts",
     ".next-phase3-build/types/**/*.ts",
-    ".next-phase3-build/dev/types/**/*.ts"
+    ".next-phase3-build/dev/types/**/*.ts",
+    ".next-phase4-build/types/**/*.ts",
+    ".next-phase4-build/dev/types/**/*.ts"
   ],
   "exclude": ["node_modules"]
 }

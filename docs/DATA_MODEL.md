@@ -1,3 +1,5 @@
+> Current schema includes the Phase 4 additions below (59 common tables). Earlier phase sections describe their additive baseline.
+
 # Data model
 
 SQL migrations are authoritative. UUID-like identifiers are generated in TypeScript and stored as text. Timestamps use `timestamptz`; JSONB holds structured configuration, evidence, contracts, and explanations. Foreign keys and uniqueness constraints enforce relationships, while Drizzle types the currently implemented operational tables.
@@ -97,3 +99,21 @@ Migration `0007_contact_research.sql` extends the existing contacts, contact_ema
 - `contact_phones`: normalized E.164 where valid, numbering-plan status, unknown line type and source evidence.
 
 New tenant tables force workspace RLS. Every operational contact/location query has a workspace predicate and transaction-local RLS context. Composite foreign keys enforce tenant ownership of batches, jobs, contacts and evidence. Drizzle mappings cover the implemented entities; migrations remain authoritative for constraints.
+
+## Phase 4 additions
+
+Migrations `0009_research_coverage.sql` and `0010_contact_contribution_identity.sql` are additive. Migrations 0001-0008 were not edited. Fresh migration/seed/replay contains **59 common tables**. New tenant tables force RLS and composite workspace foreign keys; all runtime operations also apply workspace predicates and transaction-local RLS context.
+
+| Entity                           | Purpose                                                                                                                                                                                                                |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `research_settings`              | Workspace settings JSON, revision and updater; ordered sources, zero spend limits, request caps and thresholds. Optimistic revision rejects stale edits.                                                               |
+| `research_datasets`              | Idempotent content hash, provider, source URL/name, license and reviewed-access import metadata.                                                                                                                       |
+| `research_dataset_records`       | Raw/normalized public-data record, state, legal/DBA identity and source observation; legal entity is not a store location.                                                                                             |
+| `research_entity_links`          | Candidate location association, confidence, reasons and matched/review/rejected decision with review provenance.                                                                                                       |
+| `research_provider_runs`         | Source/job/input-fingerprint state, error/result, operation count, zero cost, new-contact count and timestamps.                                                                                                        |
+| `research_contact_contributions` | First source, evidence and unique contribution key. Email uniqueness is workspace-wide; person keys include location plus name. Existing Phase 3 evidence is backfilled as baseline, never as new Phase 4 attribution. |
+| `research_site_attempts`         | Original/final URL, HTTP status when known, failure category, retry eligibility, timestamp, pages/contacts and diagnostic detail per logical website attempt.                                                          |
+
+`contacts.role_confidence` and `contact_emails.email_business_confidence` complete the six-dimensional resolver alongside existing identity, person/business association, person/email association and deliverability fields. Registered-agent and officer roles stay explicit. The original evidence remains append-retained; derived association can be downgraded without rewriting source history. Human review decisions remain authoritative on re-ingestion.
+
+`enrichment_profiles.fields` stores rich field-level coverage states and source lists. Batch/job state uses the existing workflow state machine, so partial source coverage never implies all fields were resolved. Request reservations, source checkpoints, contact writes and attribution remain fenced under the active job/location lease. Database constraints retain zero monetary cost and paid adapters remain inaccessible. Actual external RLS/distributed concurrency still requires provisioned infrastructure verification.

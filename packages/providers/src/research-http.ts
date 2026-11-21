@@ -71,7 +71,14 @@ export class ResearchHttp implements ResearchTransport {
           res.on('data', (chunk: Buffer) => {
             size += chunk.length;
             if (size > 2 * 1024 * 1024)
-              req.destroy(new SourceError('RESPONSE_LIMIT', 'Research response exceeds 2 MB.'));
+              req.destroy(
+                new SourceError(
+                  'RESPONSE_LIMIT',
+                  'Research response exceeds 2 MB.',
+                  false,
+                  res.statusCode,
+                ),
+              );
             else chunks.push(chunk);
           });
           res.on('error', reject);

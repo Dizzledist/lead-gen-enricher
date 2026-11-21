@@ -128,3 +128,5 @@ export const auditEvents = pgTable('audit_events', {
 export * from './discovery-schema';
 
 export * from './enrichment-schema';
+
+export * from './research-coverage-schema';

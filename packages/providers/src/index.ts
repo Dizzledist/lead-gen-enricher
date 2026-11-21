@@ -139,3 +139,6 @@ export * from './research-extract';
 export * from './website-research';
 export * from './research-providers';
 export * from './contact-verification';
+export * from './research-registry';
+export * from './research-datasets';
+export * from './research-search';
