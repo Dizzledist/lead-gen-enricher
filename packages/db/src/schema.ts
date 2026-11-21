@@ -126,3 +126,5 @@ export const auditEvents = pgTable('audit_events', {
 // SQL migrations are authoritative for the full future-facing schema and composite
 // tenant foreign keys. Typed operational tables are expanded with each module.
 export * from './discovery-schema';
+
+export * from './enrichment-schema';

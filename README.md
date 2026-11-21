@@ -1,6 +1,6 @@
 # BusinessOS
 
-A multi-business operating system with a working **Phase 2 Dizzle Lead Engine**. Overture Maps and OpenStreetMap adapters collect public, source-backed business listings. Phase 1 mock mode remains available and clearly labeled. Paid enrichment, model calls, and live outreach remain disabled.
+A multi-business operating system with a working **Phase 3 Dizzle Lead Engine and contact research**. Overture Maps and OpenStreetMap adapters collect public, source-backed business listings. Phase 1 mock mode remains available and clearly labeled. Bounded public website research and syntax/MX checks are active. Paid enrichment, model calls, and live outreach remain disabled.
 
 ## Run locally
 
@@ -25,6 +25,18 @@ The first Overture query downloads the official signed DuckDB HTTP extension (ab
 Portable mode stores PostgreSQL data in `.data/postgres`. One API process must own that directory; stop it before running database CLI commands against the same directory. Portable execution is for local development, not multi-instance production. On a crash, a running job resumes once its 30-second lease expires. Stopping all services suspends work; queued jobs persist on disk.
 
 An ownership lock refreshes every 10 seconds and becomes stale after 60 seconds following an unclean process exit. Separate BullMQ workers are permitted only in PostgreSQL mode. Source/domain leases serialize provider work across workers and renew while a page is active. Failed source pages retain their cursor. Retrying a partial job reopens failed pages; configured coverage limits remain enforced.
+
+## Contact research
+
+Open **Dizzle ? Enrichment**, or choose **Research contacts** from a discovery result. Select leads and use Enrich Selected, Find Owner, or Verify Emails. Enrich Search uses the selected discovery job; Enrich All Leads and Enrich Missing use the workspace/search scope described below the buttons. Table filters affect display and CSV export. Jobs include up to 500 leads, with separate page/request budgets and public website/DNS tool selections.
+
+The contact drawer shows published emails (including Gmail), explicit named-role evidence, phones, social links, contact forms, page history, independent confidence, DNS results and review history. A review note is required for corrections, contact associations or rejection. MX presence does not prove mailbox deliverability or ownership. All live outreach remains blocked.
+
+Stop an already running app with Ctrl+C, then restart using `npm --prefix "D:\harness-agents" run dev` to apply the additive migrations. Do not open its portable database from another process.
+
+`npm run enrichment:live` uses the existing 27 records in the isolated `.data/live-validation` directory and the ignored Phase 2 report. It never imports validation records into the user's normal database. `npm run enrichment:live -- --report-only` rebuilds the report without website calls. See [live validation](docs/LIVE_VALIDATION.md) for the measured three new published email candidates and all limits.
+
+The crawler uses Crawlee orchestration, a DNS-pinned HTTPS transport, Cheerio HTML parsing, and bounded PDF.js text extraction. It checks robots and linked terms before collecting contact evidence, never submits forms, and stops at access challenges. JavaScript-only pages and cross-domain redirects require review; browser challenge bypasses and unrestricted headless browsing are not implemented.
 
 ## PostgreSQL/PostGIS + Redis/BullMQ mode
 
@@ -74,7 +86,7 @@ tests/           Unit, database integration, infrastructure, Playwright E2E
 docs/            Specification, architecture, status, roadmap, decisions
 ```
 
-The API and worker share application code; this is a modular monolith with a worker process. Frontend primitives follow shadcn/ui’s source-owned Radix/CVA pattern; results use TanStack Table and charts use Recharts. Phase 2 adds paged discovery, Census/FIPS geography, DuckDB extraction, and source management. SmokeShops.com crawling, owner research, verification, commerce/SEO operations, and communications remain out of scope.
+The API and worker share application code; this is a modular monolith with a worker process. Frontend primitives follow shadcn/ui’s source-owned Radix/CVA pattern; results use TanStack Table and charts use Recharts. Phase 2 adds paged discovery, Census/FIPS geography, DuckDB extraction, and source management. Phase 3 adds bounded website contact/role research, syntax/MX checks, persistent contact jobs and human evidence review. Restricted SmokeShops.com crawling, paid enrichment/verification, commerce/SEO operations and communications remain out of scope.
 
 Validation collected **27 real Charlotte-area businesses** through four Overture queries, explicitly marked partial coverage. Repeating the sample matched all 27 and inserted zero new locations. San Diego’s Census boundary was resolved and partitioned. OSM collected zero records because its public endpoint returned HTTP 502. See [live validation](docs/LIVE_VALIDATION.md) and [source audit](docs/SOURCE_ACCESS_AUDIT.md) for exact evidence and limitations.
 

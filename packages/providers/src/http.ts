@@ -16,7 +16,9 @@ export function publicAddress(address: string) {
       (a === 172 && b >= 16 && b <= 31) ||
       (a === 192 && (b === 168 || b === 0)) ||
       (a === 100 && b >= 64 && b <= 127) ||
-      (a === 198 && (b === 18 || b === 19))
+      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+      (a === 192 && b === 2) ||
+      (a === 203 && b === 0)
     );
   }
   // Deny mapped/compatible IPv4 and non-global IPv6; permit global unicast only.

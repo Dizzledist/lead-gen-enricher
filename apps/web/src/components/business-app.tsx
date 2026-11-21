@@ -80,6 +80,7 @@ import {
 } from '@businessos/core';
 import { Button } from './ui/button';
 import { cn } from '@/lib/utils';
+import { Enrichment } from './enrichment';
 import {
   SourceSelector,
   SourceManager,
@@ -125,7 +126,15 @@ const businessNav: [string, string, Icon][] = [
   ['Sources', 'sources', Database],
   ['Settings', 'settings', Settings],
 ];
-const implemented = new Set(['', 'lead-engine', 'leads', 'analytics', 'settings', 'sources']);
+const implemented = new Set([
+  '',
+  'lead-engine',
+  'leads',
+  'analytics',
+  'settings',
+  'sources',
+  'enrichment',
+]);
 const empty: Snapshot = {
   workspaces: [],
   jobs: [],
@@ -544,8 +553,8 @@ function App() {
           <div className="demo-banner">
             <span className="demo-tag">SANDBOX</span>
             <span>
-              Phase 2 public discovery. Real listings and examples are labeled separately. Live
-              outreach is disabled.
+              Phase 3 public discovery and contact research. Real listings and examples are labeled
+              separately. Live outreach is disabled.
             </span>
             <LockKeyhole size={14} />
           </div>
@@ -576,6 +585,8 @@ function App() {
             <LeadEngine data={snapshot} refresh={load} notify={notify} workspaceId={workspaceId} />
           ) : view === 'leads' ? (
             <Leads data={snapshot} workspaceId={workspaceId} refresh={load} notify={notify} />
+          ) : view === 'enrichment' ? (
+            <Enrichment workspaceId={workspaceId} />
           ) : view === 'workflows' || view === 'tasks' ? (
             <Jobs
               data={snapshot}
@@ -606,7 +617,7 @@ function App() {
               BusinessOS <b>·</b> A clearer view of your business.
             </span>
             <span>
-              <ShieldCheck size={13} /> Workspace-scoped data <b>·</b> v0.2.0
+              <ShieldCheck size={13} /> Workspace-scoped data <b>·</b> v0.3.0
             </span>
           </footer>
         </main>
@@ -1829,6 +1840,11 @@ function Leads({
         title="A pipeline with context."
         description="Inspect source-backed locations alongside clearly labeled example records."
       >
+        <Button asChild variant="secondary">
+          <Link href={`/workspaces/${workspaceId}/enrichment${jobId ? '?jobId=' + jobId : ''}`}>
+            Research contacts
+          </Link>
+        </Button>
         <Button asChild variant="secondary">
           <a href={`/api/workspaces/${workspaceId}/export${jobId ? '?jobId=' + jobId : ''}`}>
             <Download size={16} />

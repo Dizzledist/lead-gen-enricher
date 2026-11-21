@@ -349,3 +349,4 @@ export type Snapshot = {
   events: AuditEvent[];
   runtimeMode: string;
 };
+export * from './enrichment';

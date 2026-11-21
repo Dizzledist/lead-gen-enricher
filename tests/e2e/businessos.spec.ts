@@ -1,5 +1,56 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+
+test('enriches selected leads, reviews source evidence and exports contact research', async ({
+  page,
+}) => {
+  await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByRole('checkbox', { name: 'OpenStreetMap', exact: true }).check();
+  const enrichmentSearchName = 'EXAMPLE enrichment E2E ' + Date.now();
+  await page.getByLabel('Search name', { exact: true }).fill(enrichmentSearchName);
+  await page.getByRole('button', { name: 'Start Search', exact: true }).click();
+  await expect(page.locator('.job-progress')).toContainText(enrichmentSearchName);
+  await expect(page.locator('.job-progress .status')).toHaveText('completed', { timeout: 30000 });
+  await page.getByRole('link', { name: 'View results' }).click();
+  await page.getByRole('link', { name: 'Research contacts', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Build a clearer contact picture.' }),
+  ).toBeVisible();
+  await expect(page.locator('.research-table tbody tr')).toHaveCount(1);
+  await page.getByLabel('Select this contact page').check();
+  await page.getByRole('button', { name: 'Enrich Selected', exact: false }).click();
+  await expect(page.locator('.research-jobs .research-job').first()).toContainText('1 / 1', {
+    timeout: 20000,
+  });
+  await expect(page.locator('.research-table')).toContainText('store@fixture.example');
+  await expect(page.locator('.research-table')).toContainText('Alex Example');
+  await page.getByRole('button', { name: 'Review', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Contact research details' });
+  await expect(dialog).toContainText('Person-to-business');
+  await expect(dialog).toContainText('Deliverability: unknown');
+  await page
+    .getByLabel('Contact review note')
+    .fill('EXAMPLE association reviewed with source evidence.');
+  await dialog.getByRole('button', { name: 'Confirm association', exact: true }).first().click();
+  await expect(dialog).toContainText('local-admin');
+  await page.getByRole('button', { name: 'Close contact details' }).click();
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Export CSV', exact: true }).click();
+  const download = await downloading;
+  const csv = await readFile((await download.path())!, 'utf8');
+  expect(csv).toContain('EXAMPLE');
+  expect(csv).toContain('fixture.example');
+  expect(csv).toContain('source_url');
+  await page.locator('.research-table-scroll').evaluate((el) => {
+    el.scrollLeft = 0;
+  });
+  await page.screenshot({ path: 'artifacts/phase3-enrichment.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ path: 'artifacts/phase3-enrichment-mobile.png', fullPage: true });
+});
 test('runs the public-source job path with controlled fixtures and exposes source controls', async ({
   page,
 }) => {

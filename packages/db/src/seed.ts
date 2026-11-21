@@ -9,7 +9,7 @@ export async function seed(db: Database) {
     sql`INSERT INTO users(id,email,display_name) VALUES('local-admin','admin@businessos.example','Alex') ON CONFLICT DO NOTHING`,
   );
   await db.orm.execute(
-    sql`INSERT INTO roles(id,name,permissions) VALUES('admin','Workspace administrator','["read","write","jobs:manage","export","sources:manage","duplicates:review"]'::jsonb) ON CONFLICT DO NOTHING`,
+    sql`INSERT INTO roles(id,name,permissions) VALUES('admin','Workspace administrator','["read","write","jobs:manage","export","sources:manage","duplicates:review","enrichment:manage","contacts:review"]'::jsonb) ON CONFLICT DO NOTHING`,
   );
   for (const [id, name, industry, modules] of [
     [
@@ -74,6 +74,26 @@ export async function seed(db: Database) {
       await tx.execute(
         sql`INSERT INTO tool_grants(id,workspace_id,agent_id,tool_id,workflow_key) VALUES(${`dizzle-${source}-grant`},'dizzle','dizzle-discovery',${tool},'lead-discovery-v1') ON CONFLICT DO NOTHING`,
       );
+    });
+  }
+  for (const agent of agents.filter(
+    (a) => a.id === 'dizzle-enrichment' || a.parentId === 'dizzle-enrichment',
+  )) {
+    await db.orm.execute(
+      sql`UPDATE agent_definitions SET definition=${JSON.stringify(agent)}::jsonb WHERE id=${agent.id}`,
+    );
+    await scoped(db, 'dizzle', async (tx) => {
+      await tx.execute(
+        sql`UPDATE agents SET enabled=true WHERE workspace_id='dizzle' AND id=${agent.id}`,
+      );
+      for (const tool of agent.tools) {
+        await tx.execute(
+          sql`INSERT INTO agent_tools(id,tool_key,input_schema,output_schema,requires_approval) VALUES(${tool},${tool},'{"required":["locationId"]}'::jsonb,'{"validated":true}'::jsonb,false) ON CONFLICT DO NOTHING`,
+        );
+        await tx.execute(
+          sql`INSERT INTO tool_grants(id,workspace_id,agent_id,tool_id,workflow_key) VALUES(${agent.id + '-' + tool},'dizzle',${agent.id},${tool},'contact-enrichment-v1') ON CONFLICT DO NOTHING`,
+        );
+      }
     });
   }
 }

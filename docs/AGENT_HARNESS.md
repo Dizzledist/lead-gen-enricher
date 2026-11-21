@@ -36,3 +36,9 @@ Phase 2 adds validated paged discovery tools. Each call receives a Census bounda
 Implemented: registry, business scope, grants, validated mock tool execution, task/run history, six-step workflow, retries, timeout, pause/resume/cancel, checkpoints, audit events, and visible workflow counts.
 
 Designed/schema-only: general autonomous delegation, knowledge retrieval, model-backed research, token budget reservations/ledgers, recurring schedules, arbitrary workflow builders, approval execution/escalation, and provider performance dashboards. These are not live features.
+
+## Phase 3 enrichment harness
+
+`contact-enrichment-v1` extends the same `executeTool` boundary used by discovery. The Enrichment Orchestrator evaluates existing source claims; Website Research uses `research.website`; Contact Verification uses `research.verify`; Evidence/Owner evaluators use `research.evaluate`. Search and Business Identity agent definitions have no live tools. DB instance enablement and per-workspace/workflow grants intersect with registry tools, validated inputs and Zod outputs. No master bypass or arbitrary SQL/network/credential tool is exposed.
+
+Execution is deterministic. No AI provider is contacted; ambiguity remains a human review task. Claims retain independent identity/association confidence and cannot acquire deliverability from model output. Optional future model output must pass the structured schemas and the same authorization boundary.

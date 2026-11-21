@@ -45,9 +45,56 @@ export const agents: AgentDefinition[] = [
     parentId: 'dizzle-business',
     workspaceId: 'dizzle',
     role: 'department',
-    tools: [],
-    responsibilities: 'Future evidence-based contact research; no live tools enabled.',
+    tools: ['research.evaluate'],
+    responsibilities:
+      'Enrichment Orchestrator: coordinate bounded website, verification and evidence tools. No unrestricted tools.',
   },
+  ...[
+    [
+      'website',
+      'Website Research Agent',
+      ['research.website'],
+      'Research permitted public business pages.',
+    ],
+    [
+      'search',
+      'Search Research Agent',
+      [],
+      'Optional search API adapter; disabled without reviewed configuration.',
+    ],
+    [
+      'identity',
+      'Business Identity Research Agent',
+      [],
+      'State-aware identity interfaces; registered agents are not owners.',
+    ],
+    [
+      'owner',
+      'Owner/Buyer Research Agent',
+      ['research.evaluate'],
+      'Evaluate explicit named-role evidence; never guess owners.',
+    ],
+    [
+      'verification',
+      'Contact Verification Agent',
+      ['research.verify'],
+      'Syntax, MX and numbering-plan checks; no deliverability or identity inference.',
+    ],
+    [
+      'evidence',
+      'Evidence and Confidence Evaluator',
+      ['research.evaluate'],
+      'Keep identity, association and deliverability separate.',
+    ],
+  ].map(([key, name, tools, responsibilities]) => ({
+    id: 'dizzle-' + key,
+    name: name as string,
+    parentId: 'dizzle-enrichment',
+    workspaceId: 'dizzle',
+    role: 'specialist',
+    tools: tools as string[],
+    responsibilities: responsibilities as string,
+  })),
   {
     id: 'cheddr-business',
     name: 'Cheddr Business Agent',
@@ -94,7 +141,10 @@ export async function executeTool<I, O>(
     agent.workspaceId !== context.workspaceId ||
     !agent.tools.includes(tool.id) ||
     !context.allowedTools.includes(tool.id) ||
-    context.workflowId !== 'lead-discovery-v1'
+    !(
+      (context.workflowId === 'lead-discovery-v1' && tool.id.startsWith('discovery.')) ||
+      (context.workflowId === 'contact-enrichment-v1' && tool.id.startsWith('research.'))
+    )
   )
     throw new AppError(
       'TOOL_FORBIDDEN',

@@ -1,0 +1,35 @@
+ALTER TABLE contacts ADD COLUMN review_status text NOT NULL DEFAULT 'unreviewed';
+ALTER TABLE contacts ADD COLUMN identity_key text;
+CREATE UNIQUE INDEX contact_identity_idx ON contacts(workspace_id,location_id,identity_key) WHERE identity_key IS NOT NULL;
+ALTER TABLE contact_emails ADD COLUMN original_text text;
+ALTER TABLE contact_emails ADD COLUMN association text NOT NULL DEFAULT 'unconfirmed';
+ALTER TABLE contact_emails ADD COLUMN business_confidence integer NOT NULL DEFAULT 0;
+ALTER TABLE contact_emails ADD COLUMN person_confidence integer NOT NULL DEFAULT 0;
+ALTER TABLE contact_emails ADD COLUMN contact_confidence integer NOT NULL DEFAULT 0;
+ALTER TABLE contact_emails ADD COLUMN deliverability text NOT NULL DEFAULT 'unknown';
+ALTER TABLE contact_emails ADD COLUMN review_status text NOT NULL DEFAULT 'unreviewed';
+ALTER TABLE contact_emails ADD COLUMN last_check jsonb;
+CREATE UNIQUE INDEX contact_email_identity_idx ON contact_emails(workspace_id,contact_id,email);
+CREATE UNIQUE INDEX contact_phone_identity_idx ON contact_phones(workspace_id,contact_id,number);
+CREATE TABLE enrichment_batches(id text PRIMARY KEY,workspace_id text NOT NULL REFERENCES workspaces(id),execution_id text NOT NULL,mode text NOT NULL,state text NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','running','paused','completed','partially_completed','failed','cancelled','research_exhausted')),config jsonb NOT NULL,idempotency_key text NOT NULL,total integer NOT NULL,requests integer NOT NULL DEFAULT 0,cost_cents integer NOT NULL DEFAULT 0 CHECK(cost_cents=0),error text,created_at timestamptz NOT NULL DEFAULT now(),updated_at timestamptz NOT NULL DEFAULT now(),UNIQUE(id,workspace_id),UNIQUE(workspace_id,idempotency_key),FOREIGN KEY(execution_id,workspace_id) REFERENCES workflow_executions(id,workspace_id));
+ALTER TABLE enrichment_jobs ADD CONSTRAINT enrichment_job_workspace_unique UNIQUE(id,workspace_id);
+ALTER TABLE enrichment_jobs ADD COLUMN batch_id text;
+ALTER TABLE enrichment_jobs ADD CONSTRAINT enrichment_batch_fk FOREIGN KEY(batch_id,workspace_id) REFERENCES enrichment_batches(id,workspace_id);
+ALTER TABLE enrichment_jobs ADD COLUMN lease_token text;
+ALTER TABLE enrichment_jobs ADD COLUMN lease_until timestamptz;
+ALTER TABLE enrichment_jobs ADD COLUMN error jsonb;
+ALTER TABLE enrichment_jobs ADD COLUMN requests integer NOT NULL DEFAULT 0;
+ALTER TABLE enrichment_jobs ADD COLUMN attempts integer NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX enrichment_batch_location_idx ON enrichment_jobs(workspace_id,batch_id,location_id);
+CREATE TABLE research_profiles(workspace_id text NOT NULL REFERENCES workspaces(id),location_id text NOT NULL,status text NOT NULL DEFAULT 'pending',fields jsonb NOT NULL DEFAULT '{}',classification text NOT NULL DEFAULT 'Unverified business email',last_researched timestamptz,cost_cents integer NOT NULL DEFAULT 0,PRIMARY KEY(workspace_id,location_id),FOREIGN KEY(location_id,workspace_id) REFERENCES store_locations(id,workspace_id));
+CREATE TABLE research_attempts(id text PRIMARY KEY,workspace_id text NOT NULL REFERENCES workspaces(id),location_id text NOT NULL,provider text NOT NULL,input_hash text NOT NULL,status text NOT NULL,result jsonb NOT NULL DEFAULT '{}',error text,cost_cents integer NOT NULL DEFAULT 0 CHECK(cost_cents=0),useful_count integer NOT NULL DEFAULT 0,attempted_at timestamptz NOT NULL DEFAULT now(),retry_after timestamptz NOT NULL DEFAULT now()+interval '7 days',UNIQUE(workspace_id,location_id,provider,input_hash),FOREIGN KEY(location_id,workspace_id) REFERENCES store_locations(id,workspace_id));
+CREATE TABLE research_pages(id text PRIMARY KEY,workspace_id text NOT NULL REFERENCES workspaces(id),job_id text NOT NULL,location_id text NOT NULL,url text NOT NULL,page jsonb NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(workspace_id,job_id,url),FOREIGN KEY(job_id,workspace_id) REFERENCES enrichment_jobs(id,workspace_id),FOREIGN KEY(location_id,workspace_id) REFERENCES store_locations(id,workspace_id));
+CREATE TABLE research_evidence(id text PRIMARY KEY,workspace_id text NOT NULL REFERENCES workspaces(id),location_id text NOT NULL,claim_hash text NOT NULL,claim jsonb NOT NULL,review_status text NOT NULL DEFAULT 'unreviewed',created_at timestamptz NOT NULL DEFAULT now(),UNIQUE(workspace_id,location_id,claim_hash),FOREIGN KEY(location_id,workspace_id) REFERENCES store_locations(id,workspace_id));
+CREATE TABLE enrichment_outbox(id text PRIMARY KEY,workspace_id text NOT NULL REFERENCES workspaces(id),batch_id text NOT NULL,dispatched_at timestamptz,created_at timestamptz NOT NULL DEFAULT now(),FOREIGN KEY(batch_id,workspace_id) REFERENCES enrichment_batches(id,workspace_id));
+CREATE INDEX enrichment_pending_idx ON enrichment_jobs(workspace_id,state,lease_until);
+DO $$ DECLARE t text; BEGIN
+ FOREACH t IN ARRAY ARRAY['enrichment_batches','research_profiles','research_attempts','research_pages','research_evidence','enrichment_outbox'] LOOP
+ EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',t);EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',t);
+ EXECUTE format('CREATE POLICY workspace_isolation ON %I USING (workspace_id=current_setting(''app.workspace_id'',true)) WITH CHECK (workspace_id=current_setting(''app.workspace_id'',true))',t);END LOOP;
+END $$;
+UPDATE roles SET permissions=permissions||'["enrichment:manage","contacts:review"]'::jsonb WHERE id='admin';

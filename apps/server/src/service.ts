@@ -155,6 +155,16 @@ export class BusinessService {
             'Real and mock data, or already merged locations, cannot be combined.',
             409,
           );
+        const contactWork = await rows(
+          tx,
+          sql`SELECT 1 FROM contacts WHERE workspace_id=${workspaceId} AND location_id IN (${candidate.location_a},${candidate.location_b}) UNION ALL SELECT 1 FROM enrichment_jobs WHERE workspace_id=${workspaceId} AND location_id IN (${candidate.location_a},${candidate.location_b}) LIMIT 1`,
+        );
+        if (contactWork.length)
+          throw new AppError(
+            'CONTACT_RECONCILIATION_REQUIRED',
+            'These locations have contact research. Preserve them until a reviewer can reconcile their contact evidence.',
+            409,
+          );
         const conflicts = await rows(
           tx,
           sql`SELECT 1 FROM source_records a JOIN source_records b ON a.source_id=b.source_id AND a.external_id=b.external_id AND a.workspace_id=b.workspace_id WHERE a.workspace_id=${workspaceId} AND a.location_id=${candidate.location_a} AND b.location_id=${candidate.location_b} LIMIT 1`,

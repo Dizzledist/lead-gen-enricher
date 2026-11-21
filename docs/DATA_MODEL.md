@@ -80,3 +80,20 @@ Migration files are checksummed and recorded in `schema_migrations`; changes to 
 `store_locations.data_origin` distinguishes real, mock, imported, and manual records. `is_example` remains authoritative for fixture labeling and merge isolation. Merged rows remain as aliases via a composite-tenant `merged_into_id`; source evidence is never deleted. Human merge/keep-separate decisions are persisted with actor and reasons. Historical job counts describe what was processed at that time, while result associations point to the surviving canonical records.
 
 PostGIS schema compatibility is implemented but has not been verified against external PostgreSQL here. Portable geographic filtering uses the same Census geometry through Turf; it does not emulate PostGIS.
+
+## Phase 3 implemented entities
+
+Migration `0007_contact_research.sql` extends the existing contacts, contact_emails, contact_phones and enrichment_jobs rather than creating a disconnected contact system. `0008_research_indexes.sql` adds workspace/location lookup indexes. All applied Phase 1/2 migrations remain unchanged.
+
+- `enrichment_batches`: workspace/execution FK, validated request snapshot, action/mode, idempotency key, total, request/cost accounting and lifecycle state.
+- `enrichment_jobs`: existing per-location jobs gain batch FK, token/lease, attempts, requests, structured errors and checkpoint. Batch/location uniqueness prevents duplicate items.
+- `research_profiles`: one workspace/location profile with independent field states, classifications, retry reasons and last research time.
+- `research_attempts`: unique location/provider/input fingerprint, result, status, cooldown, useful-evidence count and zero cost.
+- `research_pages`: unique job/URL checkpoints with page title/hash, policy text where applicable, extracted claims, discovered links, bytes, retrieval time and structured access/failure history.
+- `research_evidence`: append-retained claim snapshots, raw/normalized contact values, URL/title/method/excerpt/time and independent confidence. Hashes omit retrieval time for repeat idempotence. Human decisions are retained.
+- `enrichment_outbox`: durable batch notifications, tenant FK and dispatch timestamps.
+- `contacts`: identity key, explicit role, identity confidence, evidence and review status. Generic inboxes have no person name.
+- `contact_emails`: original text, normalized email, generic/person kind, association, three confidence dimensions, verification status, deliverability, last DNS check and human review. MX presence never sets deliverable.
+- `contact_phones`: normalized E.164 where valid, numbering-plan status, unknown line type and source evidence.
+
+New tenant tables force workspace RLS. Every operational contact/location query has a workspace predicate and transaction-local RLS context. Composite foreign keys enforce tenant ownership of batches, jobs, contacts and evidence. Drizzle mappings cover the implemented entities; migrations remain authoritative for constraints.

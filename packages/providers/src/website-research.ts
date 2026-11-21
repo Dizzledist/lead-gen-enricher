@@ -1,0 +1,274 @@
+import { BasicCrawler, Configuration, RequestList, Log, LogLevel } from '@crawlee/basic';
+import robotsParser from 'robots-parser';
+import { load } from 'cheerio';
+import { type ResearchPage, type WebsiteResult } from '@businessos/core';
+import { extractResearch, termsRestricted } from './research-extract';
+import { ResearchHttp, researchUrl, type ResearchTransport } from './research-http';
+import { SourceError } from './types';
+import { createHash } from 'node:crypto';
+export type WebsiteOptions = {
+  website: string;
+  maxPages: number;
+  signal: AbortSignal;
+  cached?: ResearchPage[];
+  transport?: ResearchTransport;
+  beforeRequest?: (host: string) => Promise<void>;
+  onPage?: (page: ResearchPage) => Promise<void>;
+};
+export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteResult> {
+  const root = researchUrl(options.website),
+    transport = options.transport ?? new ResearchHttp(),
+    pages: ResearchPage[] = [...(options.cached ?? [])];
+  let requests = 0,
+    fatal: unknown,
+    limited = false;
+  const queue = [{ url: root.href, depth: 0 }],
+    seen = new Set<string>(),
+    policies = new Map<string, ReturnType<typeof robotsParser>>();
+  const snapshot = async (page: ResearchPage) => {
+    const at = pages.findIndex((p) => p.url === page.url);
+    if (at >= 0) pages[at] = page;
+    else pages.push(page);
+    await options.onPage?.(page);
+  };
+  const empty = (
+    url: string,
+    status: string,
+    error: string | null,
+    depth: number,
+  ): ResearchPage => ({
+    url,
+    status,
+    error,
+    depth,
+    title: '',
+    retrievedAt: new Date().toISOString(),
+    hash: '',
+    claims: [],
+    links: [],
+    bytes: 0,
+  });
+  const fetchOne = async (url: string) => {
+    options.signal.throwIfAborted();
+    const target = researchUrl(url, root.hostname);
+    await options.beforeRequest?.(target.hostname);
+    requests++;
+    return transport.get(target.href, options.signal);
+  };
+  const policy = async (origin: string) => {
+    if (policies.has(origin)) return policies.get(origin)!;
+    const url = origin + '/robots.txt';
+    let target = url,
+      res = await fetchOne(target),
+      hops = 0;
+    while ([301, 302, 303, 307, 308].includes(res.status) && res.location && hops++ < 5) {
+      target = researchUrl(new URL(res.location, target).href, root.hostname).href;
+      res = await fetchOne(target);
+    }
+    if (res.status !== 200 && ![404, 410].includes(res.status))
+      throw new SourceError(
+        'ROBOTS_UNAVAILABLE',
+        `Robots access returned HTTP ${res.status}; research stopped.`,
+      );
+    const text = res.status === 200 ? res.body.toString('utf8') : '';
+    const rules = robotsParser(url, text);
+    policies.set(origin, rules);
+    await snapshot({
+      ...empty(url, 'policy', null, 0),
+      title: 'robots.txt',
+      hash: createHash('sha256').update(text).digest('hex'),
+      policyText: text.slice(0, 100000),
+      bytes: res.body.length,
+    });
+    return rules;
+  };
+  const get = async (value: string, depth: number) => {
+    let url = researchUrl(value, root.hostname);
+    for (let hops = 0; hops <= 5; hops++) {
+      const rules = await policy(url.origin);
+      if (
+        ['BusinessOSResearch', 'ChatGPT-User', 'GPTBot'].some(
+          (agent) => rules.isAllowed(url.href, agent) === false,
+        )
+      )
+        throw new SourceError(
+          'ROBOTS_RESTRICTED',
+          'Published robots rules prohibit research of this URL.',
+        );
+      const delay = Math.max(
+        ...['BusinessOSResearch', 'ChatGPT-User', 'GPTBot', '*'].map(
+          (agent) => rules.getCrawlDelay(agent) ?? 0,
+        ),
+      );
+      if (delay > 60)
+        throw new SourceError(
+          'CRAWL_DELAY_LIMIT',
+          'Published crawl delay exceeds this bounded job window.',
+        );
+      if (delay > 0)
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, delay * 1000);
+          options.signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timer);
+              reject(options.signal.reason);
+            },
+            { once: true },
+          );
+        });
+      const res = await fetchOne(url.href);
+      if ([301, 302, 303, 307, 308].includes(res.status) && res.location) {
+        url = researchUrl(new URL(res.location, url).href, root.hostname);
+        continue;
+      }
+      if (res.status !== 200)
+        throw new SourceError(
+          'HTTP_ERROR',
+          `Website returned HTTP ${res.status}.`,
+          [429, 500, 502, 503, 504].includes(res.status),
+        );
+      let html = res.body.toString('utf8');
+      if (res.type.includes('application/pdf')) {
+        const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+        const task = getDocument({
+          data: new Uint8Array(res.body),
+          useSystemFonts: false,
+          disableFontFace: true,
+        });
+        const doc = await task.promise;
+        try {
+          if (doc.numPages > 15) throw new SourceError('PDF_LIMIT', 'PDF exceeds fifteen pages.');
+          let text = '';
+          for (let i = 1; i <= doc.numPages; i++) {
+            options.signal.throwIfAborted();
+            const content = await (await doc.getPage(i)).getTextContent();
+            text += content.items.map((item) => ('str' in item ? item.str : '')).join(' ') + '\n';
+          }
+          html =
+            '<html><title>Public business PDF</title><body>' +
+            text.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
+            '</body></html>';
+        } finally {
+          await task.destroy();
+        }
+      } else if (!/text\/(html|plain)|application\/xhtml/i.test(res.type))
+        throw new SourceError('CONTENT_TYPE', 'Unsupported research content type.');
+      if (
+        /captcha|verify (?:that )?you are human|access denied|enable javascript and cookies to continue/i.test(
+          load(html).text(),
+        )
+      )
+        throw new SourceError('ACCESS_RESTRICTED', 'Access challenge detected; research stopped.');
+      const page = extractResearch(html, url.href, depth);
+      if (
+        !page.claims.length &&
+        !page.links.length &&
+        load(html)('body').text().trim().length < 40 &&
+        !/terms|privacy|conditions/i.test(url.pathname)
+      )
+        throw new SourceError(
+          'INSUFFICIENT_HTML',
+          'No usable public HTML; JavaScript rendering or manual review is required.',
+        );
+      return { page, html };
+    }
+    throw new SourceError('REDIRECT_LIMIT', 'Redirect chain exceeds five hops.');
+  };
+  const config = new Configuration({ persistStorage: false, purgeOnStart: false });
+  const crawler = new BasicCrawler(
+    {
+      requestList: await RequestList.open(null, [root.href]),
+      maxConcurrency: 1,
+      maxRequestRetries: 0,
+      useSessionPool: false,
+      requestHandlerTimeoutSecs: 600,
+      log: new Log({ level: LogLevel.OFF }),
+      requestHandler: async () => {
+        try {
+          let count = 0,
+            termsChecked = false;
+          while (queue.length) {
+            options.signal.throwIfAborted();
+            const next = queue.shift()!;
+            if (seen.has(next.url)) continue;
+            seen.add(next.url);
+            if (count >= options.maxPages) {
+              limited = true;
+              queue.unshift(next);
+              break;
+            }
+            count++;
+            try {
+              const cached = pages.find((p) => p.url === next.url && p.status === 'success'),
+                result = cached ? { page: cached, html: '' } : await get(next.url, next.depth);
+              if (!termsChecked) {
+                termsChecked = true;
+                const terms = result.page.links
+                  .filter((link) => /terms|conditions/i.test(new URL(link).pathname))
+                  .slice(0, 2);
+                for (const link of terms) {
+                  if (count >= options.maxPages) {
+                    limited = true;
+                    throw new SourceError(
+                      'TERMS_UNREVIEWED',
+                      'Page budget reached before access terms could be checked.',
+                    );
+                  }
+                  count++;
+                  const saved = pages.find((p) => p.url === link && p.status === 'success');
+                  const term = saved ? { page: saved, html: saved.title } : await get(link, 1);
+                  if (termsRestricted(term.html) || term.page.title === 'RESTRICTED TERMS') {
+                    await snapshot({
+                      ...term.page,
+                      title: 'RESTRICTED TERMS',
+                      status: 'restricted',
+                      claims: [],
+                    });
+                    throw new SourceError(
+                      'TERMS_RESTRICTED',
+                      'Published terms restrict automated research.',
+                    );
+                  }
+                  await snapshot(term.page);
+                  seen.add(link);
+                }
+              }
+              await snapshot(result.page);
+              if (next.depth < 2)
+                for (const link of result.page.links.sort(
+                  (a, b) =>
+                    Number(/contact|team|about|wholesale/i.test(b)) -
+                    Number(/contact|team|about|wholesale/i.test(a)),
+                ))
+                  if (!seen.has(link) && queue.length < 100)
+                    queue.push({ url: link, depth: next.depth + 1 });
+            } catch (error) {
+              if (options.signal.aborted) throw error;
+              const message = error instanceof Error ? error.message : 'Research failed';
+              const code = error instanceof SourceError ? error.code : 'NETWORK_ERROR';
+              await snapshot(
+                empty(
+                  next.url,
+                  code.includes('RESTRICT') ? 'restricted' : 'failed',
+                  `${code}: ${message}`,
+                  next.depth,
+                ),
+              );
+              if (/TERMS_|ROBOTS_|BUDGET/.test(code)) {
+                limited = true;
+                break;
+              }
+            }
+          }
+        } catch (error) {
+          fatal = error;
+        }
+      },
+    },
+    config,
+  );
+  await crawler.run();
+  if (fatal) throw fatal;
+  return { pages, requests, limited, remaining: queue.map((p) => p.url) };
+}

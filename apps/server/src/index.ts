@@ -11,6 +11,9 @@ import { BusinessService, pendingJobs, runDiscoveryJob } from './service';
 import { runtimeConfig } from './config';
 import { createQueue, dispatchOutbox } from './queue';
 import { fixtureDiscoveryRuntime } from './discovery/test-fixtures';
+import { EnrichmentService } from './enrichment/service';
+import { pendingEnrichment, runEnrichmentBatch } from './enrichment/engine';
+import { fixtureEnrichmentRuntime } from './enrichment/test-fixtures';
 const config = runtimeConfig();
 if (process.env.BUSINESSOS_TEST_FIXTURES === 'true' && process.env.NODE_ENV === 'production')
   throw new Error('Automated test fixtures cannot be enabled in production.');
@@ -20,6 +23,9 @@ await seed(db);
 const fixtureRuntime =
   process.env.BUSINESSOS_TEST_FIXTURES === 'true' ? fixtureDiscoveryRuntime() : undefined;
 const service = new BusinessService(db, fixtureRuntime);
+const enrichment = new EnrichmentService(db);
+const enrichmentFixtures =
+  process.env.BUSINESSOS_TEST_FIXTURES === 'true' ? fixtureEnrichmentRuntime() : undefined;
 const queue = db.mode === 'postgres' ? createQueue() : undefined;
 let stopping = false,
   busy = false;
@@ -28,9 +34,12 @@ const tick = async () => {
   busy = true;
   try {
     if (queue) await dispatchOutbox(db, queue);
-    else
+    else {
       for (const job of (await pendingJobs(db)).slice(0, 1))
         await runDiscoveryJob(db, job.workspaceId, job.id, undefined, fixtureRuntime);
+      for (const job of (await pendingEnrichment(db)).slice(0, 1))
+        await runEnrichmentBatch(db, job.workspaceId, job.id, enrichmentFixtures);
+    }
   } catch (error) {
     console.error(
       JSON.stringify({
@@ -84,11 +93,101 @@ const server = createServer(async (req, res) => {
       result = { sources: sourceCatalog, agents };
     else {
       const match = url.pathname.match(
-        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
+        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
       );
       if (!match) throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
       const [, workspaceId, resource, jobId, action] = match;
-      if (req.method === 'GET' && resource === 'snapshot')
+      if (resource === 'enrichment-export' && req.method === 'GET') {
+        await service.authorize(userId, workspaceId, 'export');
+        const records = [];
+        let page = 1;
+        for (;;) {
+          const snapshot = await enrichment.snapshot(userId, workspaceId, {
+            ...Object.fromEntries(url.searchParams),
+            page,
+            pageSize: 100,
+          });
+          if (snapshot.total > 10000)
+            throw new AppError(
+              'EXPORT_LIMIT',
+              'Filter the export to 10,000 or fewer businesses.',
+              422,
+            );
+          records.push(...snapshot.leads);
+          if (page++ * 100 >= snapshot.total) break;
+        }
+        const keys = [
+          'isExample',
+          'store',
+          'city',
+          'state',
+          'website',
+          'people',
+          'emails',
+          'phones',
+          'classification',
+          'status',
+          'fields',
+          'sources',
+          'lastResearched',
+          'costCents',
+        ];
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          'attachment; filename="businessos-contact-research.csv"',
+        );
+        res.end(
+          '\uFEFF' +
+            [
+              keys.map(csvCell).join(','),
+              ...records.map((l) =>
+                [
+                  l.is_example,
+                  l.name,
+                  l.city,
+                  l.state,
+                  l.website,
+                  JSON.stringify(l.people),
+                  JSON.stringify(l.emails),
+                  JSON.stringify(l.phones),
+                  l.classification,
+                  l.status,
+                  JSON.stringify(l.fields),
+                  JSON.stringify(l.sources),
+                  l.last_researched,
+                  l.cost_cents,
+                ]
+                  .map(csvCell)
+                  .join(','),
+              ),
+            ].join('\r\n'),
+        );
+        return;
+      } else if (resource === 'enrichment' && req.method === 'GET')
+        result = await enrichment.snapshot(
+          userId,
+          workspaceId,
+          Object.fromEntries(url.searchParams),
+        );
+      else if (resource === 'enrichment' && req.method === 'POST' && action)
+        result = await enrichment.command(userId, workspaceId, jobId, action);
+      else if (resource === 'enrichment' && req.method === 'POST')
+        result = await enrichment.create(
+          userId,
+          workspaceId,
+          await body(req),
+          String(req.headers['idempotency-key'] ?? ''),
+        );
+      else if (resource === 'enrichment-detail' && req.method === 'GET')
+        result = await enrichment.detail(
+          userId,
+          workspaceId,
+          url.searchParams.get('locationId') ?? '',
+        );
+      else if (resource === 'contact-review' && req.method === 'POST')
+        result = await enrichment.review(userId, workspaceId, await body(req));
+      else if (req.method === 'GET' && resource === 'snapshot')
         result = await service.snapshot(userId, workspaceId);
       else if (req.method === 'GET' && resource === 'sources')
         result = await service.sources(userId, workspaceId);

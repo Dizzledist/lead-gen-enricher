@@ -31,3 +31,13 @@ The bounded Charlotte live attempt returned HTTP 502 after limited retries; zero
 [Census TIGERweb](https://tigerweb.geo.census.gov/) provides the actual legal/statistical polygons. Layer IDs are discovered from [current service metadata](https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/tigerWMS_Current/MapServer), then queried by state FIPS and an unambiguous place/county name, or ZIP/ZCTA code. Charlotte's GEOID is `3712000`; San Diego's is `0666000`. All fifty state FIPS codes are supported. Results cache for seven days and are snapshotted with their source URL/time per job.
 
 ZIP searches use [Census ZCTAs](https://www.census.gov/programs-surveys/geography/guidance/geo-areas/zctas.html), which are statistical approximations rather than USPS delivery boundaries. Radius searches explicitly use the selected Census place's internal point. Neither choice supplies missing business address fields.
+
+## Phase 3 website access audit
+
+The website integration uses the Robots Exclusion Protocol as defined by [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html). Crawlee's [BasicCrawler](https://crawlee.dev/js/api/basic-crawler/class/BasicCrawler) orchestrates deterministic requests; transport/DNS/redirect checks remain in application code. Public search API planning references [SerpApi's API contract](https://serpapi.com/search-api); it is not a live integration.
+
+Before contact ingestion, each website's public robots file and discovered linked terms are inspected. Rules for BusinessOSResearch, ChatGPT-User and GPTBot are all honored. Same-domain robots redirects (including www aliases) are validated; cross-domain changes require separate review. Network/server/permission failures deny research. A robots 404/410 is recorded as absent; it is not an authorization claim for restricted content. Terms screening stops on detected automated-access prohibitions; unclear interpretation remains a human review/coverage limitation.
+
+The bounded Charlotte sample read permitted public Kure contact/terms and Greenlife terms pages. Exact claim URLs and limitations are in LIVE_VALIDATION.md. Corporate contact pages do not prove a person or purchasing relationship with a particular location. Other sources produced cross-domain redirects, explicit robots blocks, access challenges, DNS failure, response caps or insufficient HTML. No login, age gate, CAPTCHA, paywall, challenge or explicit source restriction was bypassed. No public search engine or state registry was scraped.
+
+SmokeShops.com remains explicitly denied in the website URL boundary as well as discovery configuration. User-facing source settings, environment variables and third-party links cannot reactivate it.

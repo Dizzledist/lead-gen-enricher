@@ -1,3 +1,5 @@
+> Current extension: [Phase 3 contact research request](PHASE3_SPEC.md). Phase 1 and Phase 2 behavior is preserved.
+
 # MASTER BUILD PROMPT #1
 
 > Original Phase 1 specification, retained for project context. The current authorized Phase 2 scope is in [PHASE2_SPEC.md](PHASE2_SPEC.md); implementation status is in [PHASE_STATUS.md](PHASE_STATUS.md).

@@ -1,0 +1,235 @@
+import { load } from 'cheerio';
+import { createHash } from 'node:crypto';
+import { ResearchClaim, type ResearchPage } from '@businessos/core';
+import { normalizeEmail, normalizePhone } from './normalize';
+const thirdParty =
+  /(?:web(?:site)?\s*(?:design|develop|host)|powered by|shipping provider|privacy (?:software|provider)|accessibility (?:provider|support)|cookie (?:provider|consent)|shopify|godaddy|wix\.com|squarespace|userway|accessibe)/i;
+const roles: Record<string, ResearchClaim['role']> = {
+  owner: 'owner',
+  founder: 'owner',
+  buyer: 'buyer',
+  'purchasing manager': 'buyer',
+  'general manager': 'manager',
+  manager: 'manager',
+  'registered agent': 'registered_agent',
+};
+export function extractResearch(html: string, url: string, depth = 0): ResearchPage {
+  const $ = load(html),
+    title = $('title').text().trim().slice(0, 300),
+    claims: ResearchClaim[] = [];
+  const base = {
+    sourceUrl: url,
+    title,
+    retrievedAt: new Date().toISOString(),
+    businessConfidence: 80,
+    personConfidence: 0,
+    contactConfidence: 0,
+    person: null,
+    role: 'unknown' as const,
+  };
+  const add = (
+    kind: ResearchClaim['kind'],
+    value: string,
+    original: string,
+    method: string,
+    excerpt: string,
+    person: string | null = null,
+    role: ResearchClaim['role'] = 'unknown',
+  ) => {
+    const excluded =
+      thirdParty.test(excerpt) ||
+      /@(sentry\.io|shopify\.com|wix\.com|godaddy\.com|example\.com)$/i.test(value);
+    const association = excluded
+      ? 'third_party'
+      : person
+        ? 'person'
+        : kind === 'email' &&
+            !/^(info|contact|hello|sales|support|office|orders|admin|marketing|wholesale|store|customerservice|shop)[._-]?/i.test(
+              value.split('@')[0],
+            )
+          ? 'unconfirmed'
+          : 'business';
+    claims.push(
+      ResearchClaim.parse({
+        ...base,
+        kind,
+        value,
+        original,
+        method,
+        excerpt: excerpt.slice(0, 600),
+        person,
+        role,
+        association,
+        personConfidence: person ? 80 : 0,
+        contactConfidence: person ? 80 : 0,
+      }),
+    );
+  };
+  const walk = (data: unknown) => {
+    if (Array.isArray(data)) {
+      data.forEach(walk);
+      return;
+    }
+    if (!data || typeof data !== 'object') return;
+    const o = data as Record<string, unknown>,
+      type = String(o['@type'] ?? ''),
+      person = /^Person$/i.test(type) ? String(o.name ?? '') : null,
+      role =
+        Object.entries(roles).find(([r]) =>
+          String(o.jobTitle ?? '')
+            .toLowerCase()
+            .includes(r),
+        )?.[1] ?? 'unknown';
+    if (person && role !== 'unknown')
+      add('person', person, person, 'json-ld', JSON.stringify(o).slice(0, 600), person, role);
+    for (const kind of ['email', 'telephone'] as const)
+      for (const v of [o[kind]].flat())
+        if (typeof v === 'string') {
+          const val = kind === 'email' ? normalizeEmail(v) : normalizePhone(v);
+          if (val)
+            add(
+              kind === 'email' ? 'email' : 'phone',
+              val,
+              v,
+              'json-ld',
+              JSON.stringify(o).slice(0, 600),
+              person,
+              role,
+            );
+        }
+    for (const v of Object.values(o)) if (typeof v === 'object') walk(v);
+    for (const value of [o.sameAs].flat())
+      if (typeof value === 'string' && /^https:\/\//.test(value))
+        add('social', value, value, 'json-ld', JSON.stringify(o).slice(0, 600));
+  };
+  $('script[type="application/ld+json"]').each((_i, e) => {
+    try {
+      walk(JSON.parse($(e).text()));
+    } catch {
+      /* malformed publisher data is not evidence */
+    }
+  });
+  $('script,style,noscript,svg').remove();
+  $('a[href^="mailto:"]').each((_i, e) => {
+    const original = $(e).attr('href')!.slice(7).split('?')[0];
+    for (const part of original.split(/[;,]/)) {
+      let decoded = part;
+      try {
+        decoded = decodeURIComponent(part);
+      } catch {
+        /* malformed publisher encoding */
+      }
+      const email = normalizeEmail(decoded);
+      if (email) add('email', email, part, 'mailto', $(e).parent().text().trim());
+    }
+  });
+  $('a[href^="tel:"]').each((_i, e) => {
+    const original = $(e).attr('href')!.slice(4),
+      phone = normalizePhone(original);
+    if (phone) add('phone', phone, original, 'tel', $(e).parent().text().trim());
+  });
+  const text = $('body')
+    .clone()
+    .find('p,div,a,li,h1,h2,h3,span,td,br')
+    .append(' ')
+    .end()
+    .text()
+    .replace(/\s+/g, ' ');
+  for (const match of text.matchAll(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)) {
+    const email = normalizeEmail(match[0]);
+    if (email)
+      add(
+        'email',
+        email,
+        match[0],
+        'visible-text',
+        text.slice(Math.max(0, match.index! - 100), match.index! + match[0].length + 100),
+      );
+  }
+  // Only explicit named-role statements. Never infer owners from email local-parts.
+  for (const match of text.matchAll(
+    /(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]\d{3}[\s.-]\d{4}\b/g,
+  )) {
+    const phone = normalizePhone(match[0]);
+    if (phone)
+      add(
+        'phone',
+        phone,
+        match[0],
+        'visible-text',
+        text.slice(Math.max(0, match.index! - 60), match.index! + match[0].length + 60),
+      );
+  }
+  for (const match of text.matchAll(
+    /\b([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\s*[,|:–—-]\s*(Owner|Founder|Purchasing Manager|Buyer|General Manager|Manager|Registered Agent)\b/g,
+  ))
+    add(
+      'person',
+      match[1],
+      match[0],
+      'explicit-role',
+      match[0],
+      match[1],
+      roles[match[2].toLowerCase()],
+    );
+  for (const match of text.matchAll(
+    /\b(Owner|Founder|Purchasing Manager|Buyer|General Manager|Registered Agent)\s*:\s*([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\b/g,
+  ))
+    add(
+      'person',
+      match[2],
+      match[0],
+      'explicit-role',
+      match[0],
+      match[2],
+      roles[match[1].toLowerCase()],
+    );
+  const links: string[] = [];
+  $('a[href]').each((_i, e) => {
+    try {
+      const target = new URL($(e).attr('href')!, url);
+      target.hash = '';
+      if (!['https:', 'http:'].includes(target.protocol)) return;
+      if (
+        /(^|\.)(facebook\.com|instagram\.com|linkedin\.com|x\.com|tiktok\.com|youtube\.com)$/i.test(
+          target.hostname,
+        )
+      )
+        add('social', target.href, target.href, 'link', $(e).text());
+      else if (
+        target.hostname.replace(/^www\./, '') === new URL(url).hostname.replace(/^www\./, '') &&
+        /contact|about|team|location|wholesale|partner|privacy|terms|\.pdf$/i.test(
+          target.pathname + ' ' + $(e).text(),
+        )
+      )
+        links.push(target.href);
+    } catch {
+      /* invalid publisher URL */
+    }
+  });
+  $('form').each((_i, e) => {
+    if (/contact|message|email/i.test($(e).text() + ' ' + $(e).attr('id')))
+      add('contact_form', url, url, 'form', 'Public contact form; never submitted.');
+  });
+  return {
+    url,
+    title,
+    status: 'success',
+    error: null,
+    retrievedAt: base.retrievedAt,
+    hash: createHash('sha256').update(html).digest('hex'),
+    claims: [
+      ...new Map(
+        claims.map((c) => [[c.kind, c.value, c.person, c.association].join('|'), c]),
+      ).values(),
+    ].slice(0, 500),
+    links: [...new Set(links)].slice(0, 100),
+    depth,
+    bytes: Buffer.byteLength(html),
+  };
+}
+export function termsRestricted(text: string) {
+  return /(?:may not|must not|prohibit(?:ed|s)?|not (?:allowed|permitted)|do not|unauthori[sz]ed)[^.\n]{0,180}(?:scrap|crawl|automat(?:ed|ic)|data min|robot)|(?:scrap|crawl|automat(?:ed|ic)|data min|robot)[^.\n]{0,180}(?:prohibit|not (?:allowed|permitted)|forbidden)/i.test(
+    load(text).text(),
+  );
+}

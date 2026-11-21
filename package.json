@@ -26,21 +26,27 @@
     "test:e2e": "playwright test",
     "test:infrastructure": "tsx scripts/test-infrastructure.ts",
     "discovery:live": "tsx scripts/live-discovery.ts",
+    "enrichment:live": "tsx scripts/enrichment-live.ts",
     "db:migrate": "tsx packages/db/src/cli.ts migrate",
     "db:seed": "tsx packages/db/src/cli.ts seed",
     "db:validate": "tsx packages/db/src/cli.ts validate",
     "check": "npm run typecheck && npm run lint && npm test && npm run db:validate"
   },
   "dependencies": {
+    "@crawlee/basic": "^3.18.2",
     "@duckdb/node-api": "^2.0.1-r.1",
     "@electric-sql/pglite": "^0.3.14",
     "@turf/turf": "^7.4.0",
     "bullmq": "^5.61.0",
+    "cheerio": "^1.2.0",
     "dotenv": "^17.2.3",
     "drizzle-orm": "^0.44.7",
     "ioredis": "^5.8.1",
+    "libphonenumber-js": "^1.13.17",
+    "pdfjs-dist": "^6.5.438",
     "pg": "^8.16.3",
     "proper-lockfile": "^4.1.2",
+    "robots-parser": "^3.1.0",
     "zod": "^4.1.12"
   },
   "devDependencies": {
