@@ -18,27 +18,27 @@ export const sourceCatalog = [
   {
     id: 'smokeshops',
     name: 'SmokeShops.com',
-    status: 'blocked_pending_review',
+    status: 'blocked_access_unverified',
     description:
-      'Phase 2 requires inspection of terms, robots rules, actual public fields, and access permission.',
+      'Canonical robots.txt explicitly excludes ChatGPT-User and GPTBot. Collection is disabled; reuse terms and listing fields remain unverified.',
     attribution: 'Not collected',
     paid: false,
   },
   {
     id: 'overture',
     name: 'Overture Maps',
-    status: 'planned',
+    status: 'available',
     description:
-      'Geographic Places extraction via DuckDB; preserve per-release source/license metadata.',
+      'Bounded DuckDB GeoParquet queries against STAC-selected, pinned Overture releases.',
     attribution: 'Overture Maps contributors; release-specific licenses required',
     paid: false,
   },
   {
     id: 'osm',
     name: 'OpenStreetMap',
-    status: 'planned',
+    status: 'available',
     description:
-      'Rate-limited permitted Overpass or regional extract adapter; preserve attribution and ODbL requirements.',
+      'Bounded OSM Overpass queries with ODbL attribution. Public endpoint is for small local evaluations; expanded use requires an approved managed instance.',
     attribution: '© OpenStreetMap contributors / ODbL',
     paid: false,
   },
@@ -82,6 +82,12 @@ export class MockDiscoveryAdapter implements DiscoveryAdapter {
     ];
   }
 }
+export * from './types';
+export * from './normalize';
+export * from './geography';
+export * from './http';
+export * from './osm';
+export * from './overture';
 export function getDiscoveryAdapter(id: string): DiscoveryAdapter {
   if (id === 'mock') return new MockDiscoveryAdapter();
   throw new AppError(

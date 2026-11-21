@@ -1,6 +1,6 @@
-# Phase status
+# Phase status — Phase 2
 
-Phase 1 is a working local application foundation with an explicitly simulated Lead Engine. It is not a complete production-ready BusinessOS deployment.
+Phase 2 adds real source-backed discovery to the preserved Phase 1 foundation. This remains a local application foundation, not a complete production-ready BusinessOS deployment.
 
 ## Implemented
 
@@ -14,10 +14,25 @@ Phase 1 is a working local application foundation with an explicitly simulated L
 - Service membership/role checks, explicit tenant predicates, composite tenant FKs, forced RLS, signed bootstrap-admin sessions and same-origin write checks outside local demo.
 - Agent/activity/jobs/analytics/integration/approval/settings pages; unimplemented modules clearly labeled.
 - SQL migration ledger/checksums, idempotent seed, operational Drizzle types, automated unit/database/E2E tests.
+- Paged Overture Places and OSM adapters; STAC release pinning, current v2 taxonomy, bounded native DuckDB extraction, and published-field normalization.
+- Census polygon/radius/ZCTA resolution, all fifty state/FIPS mappings, antimeridian normalization, durable unique geographic partitions, cached boundaries and source cursors.
+- Real/mock/imported/manual origin labels, contributing-source filters, source evidence, raw/normalized observation history, source-run statistics and partial-coverage warnings.
+- Conservative cross-source matching, separate chain locations, human duplicate review/merge decisions, and evidence-preserving canonical aliases.
+- Administrator source enablement/limits/status controls, safe HTTPS destinations, public-DNS validation/pinning, request pacing/retries/deadlines, renewing provider/job leases, and isolated DuckDB execution.
+- Portable database ownership lock and startup port checks. Tests use a separate Next.js build directory so an already running user app is preserved.
+
+## Current source and live-validation status
+
+- **Overture: working and live validated.** The bounded Charlotte 3-mile sample collected 27 real businesses from release 2026-11-18.0, stopped at four queries, and correctly marked partial coverage. Repeating it matched all 27 and inserted zero new locations.
+- **OSM: implemented and fixture tested; live endpoint unavailable.** The bounded public Overpass run returned HTTP 502 and collected zero records. Production/state/nationwide jobs require a dedicated approved endpoint.
+- **SmokeShops.com: blocked.** Canonical robots excludes ChatGPT-User/GPTBot; reuse terms, navigation and profile fields remain unverified. No Playwright/Crawlee collector or paid contact database is activated.
+- **Geography: live validated in two states.** Charlotte, NC and San Diego, CA Census boundaries were resolved. All fifty state identifiers and geographic partition behavior are unit tested. No nationwide source crawl occurred.
+
+See LIVE_VALIDATION.md and SOURCE_ACCESS_AUDIT.md for exact results and public-field completeness.
 
 ## Simulated
 
-- Discovery yields ten synthetic source records and eight distinct example locations. Names contain EXAMPLE, domains are `.example`, coordinates are not real coverage, contacts are unverified.
+- Explicit mock mode still yields ten synthetic source records and eight distinct example locations. Names contain EXAMPLE, domains are `.example`, coordinates are not real coverage, contacts are unverified. Real discovery uses separate adapters and origin flags.
 - Owner/manager research, website research, email verification, phone classification, existing-customer research, and outreach preparation do not call external systems. Research options are saved preferences for future adapters.
 - Contact confidence reflects source completeness only; no person is asserted to be an owner or buyer. Research status is `simulated`, never falsely `verified` or `research_exhausted`.
 - Model providers are not contacted. Token usage and spend remain zero.
@@ -29,16 +44,20 @@ Phase 1 is a working local application foundation with an explicitly simulated L
 
 ## Planned / incomplete
 
-- Live source access review and actual discovery adapters; crawling, accurate geospatial queries/extraction, source-specific limits/licensing, search/identity/enrichment/verification providers.
+- Authorized SmokeShops.com headless collection, production OSM endpoint provisioning, larger-scale extract operations, search/identity/enrichment/verification providers, and a measured nationwide operational validation.
 - Multiuser OIDC, invitations, role administration, distributed login throttling, internet deployment hardening, backup/restore monitoring, generalized pagination APIs, complete Drizzle mapping of planned entities.
 - Autonomous orchestrator planning, general delegation execution, retrieval, actual AI usage/cost accounting, source research budgets, scheduling/event automation UI, visual workflow builders, escalation/performance metrics.
-- Full person/contact operational tables, fuzzy and geospatial entity matching, customer import/exclusion, confidence-driven research waterfall, real Research Exhausted semantics.
+- Full person/contact operations, customer import/exclusion, confidence-driven research waterfall, and real Research Exhausted semantics. Current fuzzy/proximity signals assist conservative location matching and human review only.
 - Approval decisions and authorization-bound execution, campaign enrollment/scheduling, CRM, SEO, projects beyond discovery tasks, and Cheddr/HITT operational modules.
 - Every live communications channel. Runtime flags cannot enable outreach.
+- Source request/record caps intentionally produce partial coverage; expanding a cap requires a new search. Retry reopens failed pages and preserves successful cursors. Large nationwide operation and true transport byte/request telemetry remain unvalidated.
+- The preserved UI/API loads bounded windows (up to 500 locations, 200 jobs, and 100 audit events); exports include the full bounded job. General server-side cursor pagination and all-time aggregate dashboards remain future hardening work.
 
 ## Verification
 
-Unit/database/authentication tests: **31 passed**. The optional real PostgreSQL/PostGIS + Redis/BullMQ test is **skipped locally**, because the services are not installed. Browser tests: **4 passed** (desktop workflow, browser-tab closure, filtering/CSV, pause/reload/resume, source-origin rejection, and mobile layout). Fresh migrations + idempotent seed + replay: **passed**, 38 tables. Final type checking, lint, formatting, and the Next.js production build: **passed**.
+Final consolidated verification: **50 tests passed, 1 external infrastructure test skipped**. Type checking, lint, formatting, and the production Next.js build passed. Phase 1 tests are preserved. Phase 2 covers normalization/geography/SSRF, native v2 DuckDB SQL, multi-source ingestion, partial-source failures, cursor retry, real-path pause/resume, ownership isolation, and human merge/evidence preservation.
+
+Browser tests: **5 passed**, including the preserved four scenarios plus a public-source workflow and Sources settings flow with controlled fixtures. Fresh additive migrations + seed + replay: **passed**, 46 common tables. The optional real PostgreSQL/PostGIS + Redis/BullMQ test remains **skipped locally** because the services are not installed. No skipped infrastructure check is reported as passing.
 
 Test categories include schema validation across geography scopes; conservative dedup and fixture labels; independent scores; CSV formula defenses; tool permission denial/cancellation/output validation; disabled model/outreach paths; waterfall stop conditions; migration/RLS behavior; idempotent creation; concurrency; checkpoints; pause/resume/cancel; expired leases; failure/retry; approval simulation; scope-safe export; and file persistence across restart.
 

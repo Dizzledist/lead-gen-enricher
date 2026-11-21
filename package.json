@@ -25,18 +25,22 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:infrastructure": "tsx scripts/test-infrastructure.ts",
+    "discovery:live": "tsx scripts/live-discovery.ts",
     "db:migrate": "tsx packages/db/src/cli.ts migrate",
     "db:seed": "tsx packages/db/src/cli.ts seed",
     "db:validate": "tsx packages/db/src/cli.ts validate",
     "check": "npm run typecheck && npm run lint && npm test && npm run db:validate"
   },
   "dependencies": {
+    "@duckdb/node-api": "^2.0.1-r.1",
     "@electric-sql/pglite": "^0.3.14",
+    "@turf/turf": "^7.4.0",
     "bullmq": "^5.61.0",
     "dotenv": "^17.2.3",
     "drizzle-orm": "^0.44.7",
     "ioredis": "^5.8.1",
     "pg": "^8.16.3",
+    "proper-lockfile": "^4.1.2",
     "zod": "^4.1.12"
   },
   "devDependencies": {
@@ -44,6 +48,7 @@
     "@playwright/test": "1.56.1",
     "@types/node": "^24.10.0",
     "@types/pg": "^8.15.6",
+    "@types/proper-lockfile": "^4.1.4",
     "concurrently": "^9.2.1",
     "eslint": "^9.39.1",
     "prettier": "^3.10.1",

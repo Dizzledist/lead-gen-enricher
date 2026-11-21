@@ -7,7 +7,7 @@ The reusable harness lives in `packages/agents`. It is intentionally small: regi
 ```text
 Master Orchestrator
 ├── Dizzle Business Agent
-│   ├── Lead Discovery Agent       enabled: discovery.mock
+│   ├── Lead Discovery Agent       grants: discovery.mock / discovery.osm / discovery.overture
 │   └── Contact Enrichment Agent   configured: no live tools
 ├── Cheddr Business Agent          planned
 └── HITT Business Agent            planned
@@ -20,6 +20,8 @@ Future sales research, outreach, SEO, and analytics agents use the same contract
 Tools declare ID, Zod input/output schemas, approval requirement, and an execution function. The context includes the business workspace, agent, registered workflow key, abort signal, and tools granted to that workflow. The harness requires the intersection of these scopes. A tool can never grant itself access, and a caller-supplied approval ID does not authorize a restricted action. Approval-required execution is disabled until an approval store, expiration, action hash, and decision checks are implemented.
 
 The worker checks enabled database agent/tool grants before invoking the harness. There are no arbitrary database, shell, filesystem, secret-reading, credential, email, SMS, or voice tools. Provider adapters receive structured inputs, not general infrastructure access. Future tools must support per-source egress allowlists, limits, budget reservations, audit receipts, and cancellation.
+
+Phase 2 adds validated paged discovery tools. Each call receives a Census boundary, unique partition, source cursor, bounded page size, pinned release where applicable, and AbortSignal. The workflow checks both database tool grants and per-workspace source enablement. Job and provider leases renew during network steps; stale/pause/cancel tokens cannot commit a page. Raw/normalized observations, source counters and cursors commit together. The master agent has no bypass.
 
 ## Persistent infrastructure
 

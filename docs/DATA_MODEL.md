@@ -17,6 +17,8 @@ SQL migrations are authoritative. UUID-like identifiers are generated in TypeScr
 
 There are 37 foundation tables plus `schema_migrations` (38 total before PostGIS extension tables). Seed records initialize one organization, administrator, role, three memberships/workspaces, agent definitions/instances, one Dizzle workflow, tool grant, and source catalog. Seeds do not create invented operating history or leads.
 
+Phase 2 adds eight operational tables (46 total including the migration ledger in portable mode): `workspace_sources`, `geography_cache`, `job_geographies`, `discovery_source_runs`, `discovery_partitions`, `source_observations`, `provider_leases`, and `merge_decisions`. Drizzle mappings for these tables are in `packages/db/src/discovery-schema.ts`.
+
 ## Key relationships
 
 ```mermaid
@@ -61,5 +63,20 @@ Indexes support workspace/category, workspace/state/city/ZIP, job state/time, au
 - `0001_foundation.sql`: all platform and Lead Engine foundation tables, constraints, and indexes.
 - `0002_workspace_policies.sql`: tenant RLS with forced workspace-isolation policies.
 - `0003_postgis.sql`: infrastructure-only PostGIS extension, geography column, and GiST index.
+- `0004_real_discovery.sql`: additive source controls, source runs, geographic/cursor checkpoints, observation/merge history, data-origin labels, partial-coverage fields, and tenant policies.
+- `0005_provenance_integrity.sql`: composite workspace foreign keys for observation/decision source ownership.
+- `0006_boundary_postgis.sql`: infrastructure-only per-job MultiPolygon geometry and GiST index. Real store coordinates also populate the existing PostGIS geography column during ingestion.
 
 Migration files are checksummed and recorded in `schema_migrations`; changes to applied files fail validation. Each migration commits with its ledger entry. Infrastructure migration application uses an advisory lock. Run production migrations with a privileged migration identity; runtime services should use a constrained non-superuser identity. Drizzle typed definitions currently cover operational tables; SQL fully defines planned tables. Do not use schema push to replace these migrations.
+
+## Phase 2 provenance, geography, and source state
+
+`workspace_sources` stores enablement, administrator-set limits, last successful operation, and last error. Permissions `sources:manage` and `duplicates:review` guard changes. Blocked sources cannot be enabled by UI or API. `provider_leases` contains shared coordination tokens only; `geography_cache` contains public Census boundaries only. All job-specific geometry, partitions, runs, observations, and merge decisions are tenant-scoped with forced RLS.
+
+`discovery_source_runs` records logical adapter requests, returned listings, inserted locations, matches, review/error/rejection counts, elapsed processing time, release, provider fees, and partial coverage. One DuckDB query may issue several HTTP range requests; transport-level request counts/bytes are not claimed. Zero provider fees do not mean zero infrastructure cost.
+
+`source_records` preserves source identity and the first raw snapshot; real identities are unique per workspace/source/external-ID. Its canonical URL and last-seen time may be updated, while append-only `source_observations` retain raw input, normalized values, evidence and retrieval time. A content hash excluding observation time prevents identical replay from adding duplicate observations; changed normalization or evidence produces a new observation. Mock identities retain Phase 1's location-scoped uniqueness.
+
+`store_locations.data_origin` distinguishes real, mock, imported, and manual records. `is_example` remains authoritative for fixture labeling and merge isolation. Merged rows remain as aliases via a composite-tenant `merged_into_id`; source evidence is never deleted. Human merge/keep-separate decisions are persisted with actor and reasons. Historical job counts describe what was processed at that time, while result associations point to the surviving canonical records.
+
+PostGIS schema compatibility is implemented but has not been verified against external PostgreSQL here. Portable geographic filtering uses the same Census geometry through Turf; it does not emulate PostGIS.

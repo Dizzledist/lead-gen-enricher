@@ -6,15 +6,20 @@ import { connectDatabase, migrate } from '@businessos/db';
 import { seed } from '../../../packages/db/src/seed';
 import { AppError, csvCell } from '@businessos/core';
 import { agents } from '@businessos/agents';
-import { sourceCatalog } from '@businessos/providers';
+import { sourceCatalog, SourceError } from '@businessos/providers';
 import { BusinessService, pendingJobs, runDiscoveryJob } from './service';
 import { runtimeConfig } from './config';
 import { createQueue, dispatchOutbox } from './queue';
+import { fixtureDiscoveryRuntime } from './discovery/test-fixtures';
 const config = runtimeConfig();
+if (process.env.BUSINESSOS_TEST_FIXTURES === 'true' && process.env.NODE_ENV === 'production')
+  throw new Error('Automated test fixtures cannot be enabled in production.');
 const db = await connectDatabase();
 await migrate(db);
 await seed(db);
-const service = new BusinessService(db);
+const fixtureRuntime =
+  process.env.BUSINESSOS_TEST_FIXTURES === 'true' ? fixtureDiscoveryRuntime() : undefined;
+const service = new BusinessService(db, fixtureRuntime);
 const queue = db.mode === 'postgres' ? createQueue() : undefined;
 let stopping = false,
   busy = false;
@@ -25,7 +30,7 @@ const tick = async () => {
     if (queue) await dispatchOutbox(db, queue);
     else
       for (const job of (await pendingJobs(db)).slice(0, 1))
-        await runDiscoveryJob(db, job.workspaceId, job.id);
+        await runDiscoveryJob(db, job.workspaceId, job.id, undefined, fixtureRuntime);
   } catch (error) {
     console.error(
       JSON.stringify({
@@ -65,7 +70,7 @@ const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (url.pathname === '/health') {
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ status: 'ok', mode: db.mode }));
+      res.end(JSON.stringify({ status: 'ok', mode: db.mode, version: '0.2.0' }));
       return;
     }
     if (!matches(req.headers.authorization ?? '', `Bearer ${config.token}`))
@@ -79,12 +84,20 @@ const server = createServer(async (req, res) => {
       result = { sources: sourceCatalog, agents };
     else {
       const match = url.pathname.match(
-        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
+        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
       );
       if (!match) throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
       const [, workspaceId, resource, jobId, action] = match;
       if (req.method === 'GET' && resource === 'snapshot')
         result = await service.snapshot(userId, workspaceId);
+      else if (req.method === 'GET' && resource === 'sources')
+        result = await service.sources(userId, workspaceId);
+      else if (req.method === 'POST' && resource === 'sources')
+        result = await service.configureSource(userId, workspaceId, await body(req));
+      else if (req.method === 'GET' && resource === 'duplicates')
+        result = await service.duplicates(userId, workspaceId);
+      else if (req.method === 'POST' && resource === 'duplicates')
+        result = await service.reviewDuplicate(userId, workspaceId, await body(req));
       else if (req.method === 'GET' && resource === 'results')
         result = await service.results(
           userId,
@@ -113,6 +126,7 @@ const server = createServer(async (req, res) => {
         );
         const keys = [
           'isExample',
+          'dataOrigin',
           'name',
           'address',
           'city',
@@ -126,15 +140,23 @@ const server = createServer(async (req, res) => {
           'contactConfidence',
           'researchStatus',
           'sourceUrl',
+          'sourcesChecked',
+          'sourceEvidence',
           'createdAt',
         ] as const;
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', 'attachment; filename="businessos-example-leads.csv"');
+        res.setHeader('Content-Disposition', 'attachment; filename="businessos-leads.csv"');
         res.end(
           '\uFEFF' +
             [
               keys.map(csvCell).join(','),
-              ...leads.map((lead) => keys.map((key) => csvCell(lead[key])).join(',')),
+              ...leads.map((lead) =>
+                keys
+                  .map((key) =>
+                    csvCell(typeof lead[key] === 'object' ? JSON.stringify(lead[key]) : lead[key]),
+                  )
+                  .join(','),
+              ),
             ].join('\r\n'),
         );
         return;
@@ -144,23 +166,33 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify(result));
   } catch (error) {
     const known = error instanceof AppError;
+    const provider = error instanceof SourceError;
     const invalid = error instanceof z.ZodError;
-    res.statusCode = known ? error.status : invalid ? 422 : 500;
+    res.statusCode = known
+      ? error.status
+      : provider
+        ? error.retryable
+          ? 503
+          : 422
+        : invalid
+          ? 422
+          : 500;
     res.setHeader('Content-Type', 'application/json');
     res.end(
       JSON.stringify({
         error: {
-          code: known ? error.code : invalid ? 'VALIDATION_ERROR' : 'INTERNAL_ERROR',
-          message: known
-            ? error.message
-            : invalid
-              ? error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
-              : 'Unexpected server error.',
+          code: known || provider ? error.code : invalid ? 'VALIDATION_ERROR' : 'INTERNAL_ERROR',
+          message:
+            known || provider
+              ? error.message
+              : invalid
+                ? error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
+                : 'Unexpected server error.',
           ...(invalid ? { issues: error.issues } : {}),
         },
       }),
     );
-    if (!known && !invalid) console.error(error);
+    if (!known && !invalid && !provider) console.error(error);
   }
 });
 server.requestTimeout = 20000;

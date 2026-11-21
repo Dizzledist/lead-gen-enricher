@@ -1,6 +1,6 @@
 # BusinessOS
 
-A working Phase 1 foundation for a multi-business operating system, starting with Dizzle Distribution’s **mock Lead Engine**. All discovered locations are synthetic examples. No provider API calls or live outreach occur.
+A multi-business operating system with a working **Phase 2 Dizzle Lead Engine**. Overture Maps and OpenStreetMap adapters collect public, source-backed business listings. Phase 1 mock mode remains available and clearly labeled. Paid enrichment, model calls, and live outreach remain disabled.
 
 ## Run locally
 
@@ -14,9 +14,17 @@ npm run dev
 
 Open **http://127.0.0.1:3000**. The launcher starts Next.js and the local API. The API automatically applies migrations and seeds three workspaces. Local demo authentication is enabled only outside production. Use the exact loopback origin printed above.
 
-Open **Dizzle Distribution → Lead Engine**, keep Charlotte / North Carolina / Smoke shops + Vape shops / Research only, preview, then start. The job produces **10 source fixtures → 8 distinct example locations**, with source evidence and separate scores. Pause/resume/cancel are available while running; completed jobs link to a filterable table and CSV export. Close the tab and reopen Workflows: the API continues processing independently.
+Open **Dizzle Distribution → Lead Engine**, keep Charlotte / North Carolina / Smoke shops + Vape shops / Research only, select **Overture Maps**, preview, then start. Overture is the default source. Results depend on published data and configured limits; no completion counts are estimated. Jobs persist independently of the browser and support pause/resume/cancel/retry, source-level statistics, filtering, evidence inspection, duplicate review, and CSV export.
+
+Use **Dizzle → Sources** to enable/disable adapters or adjust limits. SmokeShops.com is disabled because its canonical robots file excludes the agent types used for this audit and reuse permission remains unverified. The public Overpass endpoint returned HTTP 502 during validation; its adapter is available for bounded local evaluation, but production and broad-area searches require a dedicated approved endpoint. Select **Example directory** for the preserved 10-fixture / 8-location mock demo. Mock and real sources cannot be mixed in one job.
+
+**Upgrading a running Phase 1 app:** stop its terminal with Ctrl+C before restarting. Never open the same portable data directory from two processes. Startup now checks ports and acquires an ownership lock. Migrations are additive; existing example data is retained. The live-validation commands use a separate `.data/live-validation` database and do not modify your normal workspace database.
+
+The first Overture query downloads the official signed DuckDB HTTP extension (about 17 MB compressed on the tested Windows platform). Queries run in a child process without inherited application/database/model credentials, with 512 MB DuckDB memory, two threads, a 64 MB spill cap, and a 60-second page deadline. Release assets are selected from STAC and read through bounded GeoParquet queries rather than whole-country downloads.
 
 Portable mode stores PostgreSQL data in `.data/postgres`. One API process must own that directory; stop it before running database CLI commands against the same directory. Portable execution is for local development, not multi-instance production. On a crash, a running job resumes once its 30-second lease expires. Stopping all services suspends work; queued jobs persist on disk.
+
+An ownership lock refreshes every 10 seconds and becomes stale after 60 seconds following an unclean process exit. Separate BullMQ workers are permitted only in PostgreSQL mode. Source/domain leases serialize provider work across workers and renew while a page is active. Failed source pages retain their cursor. Retrying a partial job reopens failed pages; configured coverage limits remain enforced.
 
 ## PostgreSQL/PostGIS + Redis/BullMQ mode
 
@@ -32,18 +40,20 @@ For an existing PostgreSQL deployment, use a migration owner for migrations and 
 
 ## Commands
 
-| Command                           | Purpose                                                                        |
-| --------------------------------- | ------------------------------------------------------------------------------ |
-| `npm run dev`                     | Next.js + API; additionally starts a worker in postgres mode                   |
-| `npm run check`                   | Type checking, lint, unit/integration tests, fresh migration validation        |
-| `npm run build`                   | Production Next.js build                                                       |
-| `npm run test:e2e`                | Isolated local server on 3100/4100 and browser tests                           |
-| `npx playwright install chromium` | Install browser if missing                                                     |
-| `npm run db:migrate`              | Apply checksummed migrations; stop portable API first                          |
-| `npm run db:seed`                 | Idempotent configuration seeds                                                 |
-| `npm run db:validate`             | Fresh in-memory PostgreSQL migration/seed/reapply validation                   |
-| `npm run test:infrastructure`     | Opt-in PostgreSQL/PostGIS + Redis/BullMQ integration test                      |
-| `npm start`                       | Production-mode launcher after build; requires real secrets/auth configuration |
+| Command                                | Purpose                                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `npm run dev`                          | Next.js + API; additionally starts a worker in postgres mode                              |
+| `npm run check`                        | Type checking, lint, unit/integration tests, fresh migration validation                   |
+| `npm run build`                        | Production Next.js build                                                                  |
+| `npm run test:e2e`                     | Isolated local server on 3100/4100 and browser tests                                      |
+| `npx playwright install chromium`      | Install browser if missing                                                                |
+| `npm run db:migrate`                   | Apply checksummed migrations; stop portable API first                                     |
+| `npm run db:seed`                      | Idempotent configuration seeds                                                            |
+| `npm run db:validate`                  | Fresh in-memory PostgreSQL migration/seed/reapply validation                              |
+| `npm run test:infrastructure`          | Opt-in PostgreSQL/PostGIS + Redis/BullMQ integration test                                 |
+| `npm run discovery:live`               | Bounded Charlotte OSM evaluation in a separate validation DB; may report upstream failure |
+| `npm run discovery:live -- --overture` | Bounded Charlotte Overture evaluation, plus San Diego geography validation                |
+| `npm start`                            | Production-mode launcher after build; requires real secrets/auth configuration            |
 
 Do not expose the application to the internet in local demo mode. For production-mode execution, set `LOCAL_DEMO=false`, `SESSION_SECRET` and `INTERNAL_API_TOKEN` to independent random values of at least 32 characters, `APP_ORIGIN` to the exact HTTPS application origin, and `APP_ACCESS_TOKEN` to a strong administrator token. Bootstrap sign-in uses a signed, expiring HttpOnly cookie and a single seeded administrator. Multiuser OIDC, invitations, account administration, distributed login throttling, and deployment hardening remain future work. Run behind HTTPS; Secure cookies are required in production.
 
@@ -64,6 +74,8 @@ tests/           Unit, database integration, infrastructure, Playwright E2E
 docs/            Specification, architecture, status, roadmap, decisions
 ```
 
-The API and worker share application code; this is a modular monolith with a worker process, not a network of autonomous microservices. Frontend primitives follow shadcn/ui’s source-owned Radix/CVA pattern; results use TanStack Table and charts use Recharts. Actual crawlers, DuckDB extraction, provider SDKs, and commerce/SEO operations are deferred to Phase 2+.
+The API and worker share application code; this is a modular monolith with a worker process. Frontend primitives follow shadcn/ui’s source-owned Radix/CVA pattern; results use TanStack Table and charts use Recharts. Phase 2 adds paged discovery, Census/FIPS geography, DuckDB extraction, and source management. SmokeShops.com crawling, owner research, verification, commerce/SEO operations, and communications remain out of scope.
+
+Validation collected **27 real Charlotte-area businesses** through four Overture queries, explicitly marked partial coverage. Repeating the sample matched all 27 and inserted zero new locations. San Diego’s Census boundary was resolved and partitioned. OSM collected zero records because its public endpoint returned HTTP 502. See [live validation](docs/LIVE_VALIDATION.md) and [source audit](docs/SOURCE_ACCESS_AUDIT.md) for exact evidence and limitations.
 
 See [phase status](docs/PHASE_STATUS.md), [architecture](docs/ARCHITECTURE.md), [data model](docs/DATA_MODEL.md), and [provider integrations](docs/PROVIDER_INTEGRATIONS.md) for exact implementation and verification boundaries.

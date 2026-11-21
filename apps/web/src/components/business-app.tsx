@@ -80,6 +80,13 @@ import {
 } from '@businessos/core';
 import { Button } from './ui/button';
 import { cn } from '@/lib/utils';
+import {
+  SourceSelector,
+  SourceManager,
+  JobSourceStats,
+  OriginBadge,
+  DuplicateReview,
+} from './discovery-controls';
 type Icon = typeof Activity;
 type Catalog = {
   sources: { id: string; name: string; status: string; description: string; attribution: string }[];
@@ -115,9 +122,10 @@ const businessNav: [string, string, Icon][] = [
   ['SEO', 'seo', Globe2],
   ['Projects', 'projects', ListTodo],
   ['Analytics', 'analytics', ChartNoAxesCombined],
+  ['Sources', 'sources', Database],
   ['Settings', 'settings', Settings],
 ];
-const implemented = new Set(['', 'lead-engine', 'leads', 'analytics', 'settings']);
+const implemented = new Set(['', 'lead-engine', 'leads', 'analytics', 'settings', 'sources']);
 const empty: Snapshot = {
   workspaces: [],
   jobs: [],
@@ -432,7 +440,7 @@ function App() {
               <br />
               Every business, in sync.
             </p>
-            <span>Phase 1 · Foundation</span>
+            <span>Phase 2 · Discovery</span>
           </div>
           <button
             className="collapse-button"
@@ -536,8 +544,8 @@ function App() {
           <div className="demo-banner">
             <span className="demo-tag">SANDBOX</span>
             <span>
-              Phase 1 foundation. Discovery uses clearly labeled example data. Live outreach is
-              disabled.
+              Phase 2 public discovery. Real listings and examples are labeled separately. Live
+              outreach is disabled.
             </span>
             <LockKeyhole size={14} />
           </div>
@@ -567,7 +575,7 @@ function App() {
           ) : view === 'lead-engine' ? (
             <LeadEngine data={snapshot} refresh={load} notify={notify} workspaceId={workspaceId} />
           ) : view === 'leads' ? (
-            <Leads data={snapshot} workspaceId={workspaceId} />
+            <Leads data={snapshot} workspaceId={workspaceId} refresh={load} notify={notify} />
           ) : view === 'workflows' || view === 'tasks' ? (
             <Jobs
               data={snapshot}
@@ -582,6 +590,8 @@ function App() {
             <ActivityPage data={snapshot} />
           ) : view === 'analytics' ? (
             <Analytics data={snapshot} />
+          ) : view === 'sources' ? (
+            <SourceManager workspaceId={workspaceId} notify={notify} />
           ) : view === 'integrations' ? (
             <Integrations catalog={catalog} />
           ) : view === 'approvals' ? (
@@ -596,7 +606,7 @@ function App() {
               BusinessOS <b>·</b> A clearer view of your business.
             </span>
             <span>
-              <ShieldCheck size={13} /> Workspace-scoped data <b>·</b> v0.1.0
+              <ShieldCheck size={13} /> Workspace-scoped data <b>·</b> v0.2.0
             </span>
           </footer>
         </main>
@@ -657,7 +667,11 @@ function Overview({
           label={business ? 'Prospective locations' : 'Business workspaces'}
           value={business ? data.leads.length : data.workspaces.length}
           icon={business ? Users : Building2}
-          detail={business ? 'Example records · not real prospects' : '1 operational · 2 planned'}
+          detail={
+            business
+              ? 'Source-backed locations and labeled fixtures'
+              : `${data.workspaces.filter((w) => w.enabledModules.length).length} operational · ${data.workspaces.filter((w) => !w.enabledModules.length).length} planned`
+          }
         />
         <Metric
           label="Active workflows"
@@ -1002,7 +1016,7 @@ function LeadEngine({
   refresh: () => Promise<void>;
   notify: (message: string) => void;
 }) {
-  const [config, setConfig] = useState<SearchConfig>(DEFAULT_SEARCH),
+  const [config, setConfig] = useState<SearchConfig>({ ...DEFAULT_SEARCH, sources: ['overture'] }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [preview, setPreview] = useState(''),
@@ -1305,34 +1319,33 @@ function LeadEngine({
                   <p>One adapter system. Every source keeps its provenance.</p>
                 </div>
               </div>
-              <label className="source-option checked">
-                <input
-                  type="checkbox"
-                  checked={config.sources.includes('mock')}
-                  onChange={(e) => update('sources', e.target.checked ? ['mock'] : [])}
-                />
-                <div>
-                  <strong>
-                    Example directory<span className="label-mini">SIMULATED</span>
-                  </strong>
-                  <small>Synthetic smoke & vape retailers for testing the complete workflow.</small>
-                </div>
-                <Status value="ready" />
-              </label>
-              {[
-                ['SmokeShops.com', 'Access review required'],
-                ['Overture Maps', 'Phase 2 integration'],
-                ['OpenStreetMap', 'Phase 2 integration'],
-              ].map(([name, status]) => (
-                <div key={name} className="source-option disabled">
-                  <input type="checkbox" disabled aria-label={name} />
-                  <div>
-                    <strong>{name}</strong>
-                    <small>{status}</small>
-                  </div>
-                  <LockKeyhole size={16} />
-                </div>
-              ))}
+              <SourceSelector
+                workspaceId={workspaceId}
+                sources={config.sources}
+                onChange={(sources) => update('sources', sources)}
+              />
+              <div className="form-grid source-search-limits">
+                <label>
+                  Maximum adapter requests per source
+                  <input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    value={config.maxRequests ?? 20}
+                    onChange={(event) => update('maxRequests', Number(event.target.value))}
+                  />
+                </label>
+                <label>
+                  Maximum result records
+                  <input
+                    type="number"
+                    min={1}
+                    max={10000}
+                    value={config.maxRecords ?? 1000}
+                    onChange={(event) => update('maxRecords', Number(event.target.value))}
+                  />
+                </label>
+              </div>
             </section>
             <section className="panel search-panel">
               <div className="form-section-header">
@@ -1349,7 +1362,28 @@ function LeadEngine({
                   <label key={key}>
                     <input
                       type="checkbox"
-                      checked={config.options[key] ?? false}
+                      checked={
+                        [
+                          'owner',
+                          'generalManager',
+                          'purchasingManager',
+                          'enrich',
+                          'verifyEmail',
+                          'classifyPhone',
+                          'excludeCustomers',
+                        ].includes(key)
+                          ? false
+                          : (config.options[key] ?? false)
+                      }
+                      disabled={[
+                        'owner',
+                        'generalManager',
+                        'purchasingManager',
+                        'enrich',
+                        'verifyEmail',
+                        'classifyPhone',
+                        'excludeCustomers',
+                      ].includes(key)}
                       onChange={(e) =>
                         update('options', { ...config.options, [key]: e.target.checked })
                       }
@@ -1360,7 +1394,8 @@ function LeadEngine({
               </div>
               <div className="inline-note">
                 <CircleHelp size={16} />
-                Research and verification are simulated in Phase 1. No contact is marked verified.
+                Only published listing fields are collected. Owner research, contact verification,
+                and outreach remain disabled.
               </div>
               <div className="execution-choices">
                 <label className={cn(config.mode === 'research' && 'checked')}>
@@ -1373,7 +1408,7 @@ function LeadEngine({
                   />
                   <div>
                     <strong>Research only</strong>
-                    <small>Discover, deduplicate, and score example leads.</small>
+                    <small>Discover, deduplicate, and score source-backed business listings.</small>
                   </div>
                 </label>
                 <label className={cn(config.mode === 'prepare_outreach' && 'checked')}>
@@ -1452,7 +1487,19 @@ function LeadEngine({
             </div>
             <div className="summary-line">
               <span>Discovery provider</span>
-              <strong>Example directory</strong>
+              <strong>
+                {config.sources
+                  .map(
+                    (id) =>
+                      ({
+                        mock: 'Example directory',
+                        osm: 'OpenStreetMap',
+                        overture: 'Overture Maps',
+                        smokeshops: 'SmokeShops.com',
+                      })[id],
+                  )
+                  .join(', ')}
+              </strong>
             </div>
             <div className="summary-line">
               <span>Estimated cost</span>
@@ -1491,8 +1538,8 @@ function LeadEngine({
           <div className="summary-hint">
             <CircleHelp size={18} />
             <p>
-              <strong>Designed for nationwide discovery.</strong> Mock fixtures test the workflow.
-              Real geographic extraction arrives with Phase 2 adapters.
+              <strong>Bounded geographic discovery.</strong> Real searches use Census boundaries.
+              Request limits can yield partial coverage. Missing postal fields stay missing.
             </p>
           </div>
         </aside>
@@ -1565,6 +1612,7 @@ function JobProgress({
           </li>
         ))}
       </ol>
+      <JobSourceStats job={job} />
       {job.error && <p className="error-text">{job.error}</p>}
       <div className="job-controls">
         {['queued', 'running'].includes(job.state) && (
@@ -1586,7 +1634,7 @@ function JobProgress({
             Resume
           </Button>
         )}
-        {job.state === 'failed' && (
+        {(job.state === 'failed' || (job.state === 'completed' && job.coveragePartial)) && (
           <Button
             size="sm"
             onClick={() => void jobCommand(workspaceId, job, 'retry', refresh, notify)}
@@ -1618,11 +1666,22 @@ function JobProgress({
   );
 }
 
-function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
+function Leads({
+  data,
+  workspaceId,
+  refresh,
+  notify,
+}: {
+  data: Snapshot;
+  workspaceId: string;
+  refresh: () => Promise<void>;
+  notify: (message: string) => void;
+}) {
   const searchParams = useSearchParams(),
     jobId = searchParams.get('jobId');
   const [query, setQuery] = useState(''),
     [category, setCategory] = useState('all'),
+    [source, setSource] = useState('all'),
     [sorting, setSorting] = useState<SortingState>([]),
     [selected, setSelected] = useState<Lead | null>(null),
     [jobLeads, setJobLeads] = useState<Lead[] | null>(null);
@@ -1640,8 +1699,13 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
   }, [jobId, workspaceId, data.leads.length]);
   const records = jobId ? (jobLeads ?? []) : data.leads;
   const filtered = useMemo(
-    () => records.filter((l) => category === 'all' || l.category === category),
-    [records, category],
+    () =>
+      records.filter(
+        (l) =>
+          (category === 'all' || l.category === category) &&
+          (source === 'all' || l.sourcesChecked.includes(source)),
+      ),
+    [records, category, source],
   );
   const columns = useMemo<ColumnDef<Lead>[]>(
     () => [
@@ -1704,14 +1768,28 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
         cell: ({ row }) => (
           <div className="table-contact">
             <span>{row.original.email || 'Research needed'}</span>
-            <small>{row.original.email ? 'Example store email' : 'No email available'}</small>
+            <small>
+              {row.original.email
+                ? row.original.isExample
+                  ? 'Example store email'
+                  : 'Published store email · unverified'
+                : 'No email available'}
+            </small>
           </div>
         ),
       },
       {
         accessorKey: 'researchStatus',
         header: 'Status',
-        cell: () => <span className="label-mini example-label">EXAMPLE</span>,
+        cell: ({ row }) => <OriginBadge lead={row.original} />,
+      },
+      {
+        id: 'sources',
+        accessorFn: (lead) => lead.sourcesChecked.join(', '),
+        header: 'Sources',
+        cell: ({ row }) => (
+          <span className="category-tag">{row.original.sourcesChecked.join(', ')}</span>
+        ),
       },
       {
         id: 'details',
@@ -1749,7 +1827,7 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
           ' / LEADS & CONTACTS'
         }
         title="A pipeline with context."
-        description="Every location, contact, and score has a source. These records are examples."
+        description="Inspect source-backed locations alongside clearly labeled example records."
       >
         <Button asChild variant="secondary">
           <a href={`/api/workspaces/${workspaceId}/export${jobId ? '?jobId=' + jobId : ''}`}>
@@ -1766,7 +1844,7 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
       </SectionTitle>
       <div className="metrics-grid compact-metrics">
         <Metric
-          label="Example locations"
+          label="Business locations"
           value={records.length}
           icon={Building2}
           detail={
@@ -1777,7 +1855,7 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
           label="With store email"
           value={records.filter((l) => l.email).length}
           icon={Mail}
-          detail="Synthetic · deliverability unverified"
+          detail="Published or example · deliverability unverified"
           tone="blue"
         />
         <Metric
@@ -1808,6 +1886,18 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
           </div>
           <div>
             <select
+              aria-label="Filter lead source"
+              value={source}
+              onChange={(event) => setSource(event.target.value)}
+            >
+              <option value="all">All sources</option>
+              {[...new Set(records.flatMap((lead) => lead.sourcesChecked))].map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+            <select
               aria-label="Filter lead category"
               value={category}
               onChange={(e) => setCategory(e.target.value)}
@@ -1824,7 +1914,7 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
           <Empty
             icon={Users}
             title="Your next opportunity lives here"
-            description="Start a discovery search to add clearly labeled example locations to your pipeline."
+            description="Start a discovery search to collect public business listings with source evidence."
           >
             <Button asChild>
               <Link href={'/workspaces/' + workspaceId + '/lead-engine'}>
@@ -1905,6 +1995,7 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
           </>
         )}
       </div>
+      <DuplicateReview workspaceId={workspaceId} notify={notify} onChanged={refresh} />
       {selected && (
         <div className="drawer-backdrop" onClick={() => setSelected(null)}>
           <section
@@ -1915,7 +2006,7 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="drawer-top">
-              <span className="label-mini">SYNTHETIC EXAMPLE</span>
+              <OriginBadge lead={selected} />
               <button
                 className="icon-button"
                 aria-label="Close lead details"
@@ -1950,7 +2041,9 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
               <dt>Store email</dt>
               <dd>
                 {selected.email || 'Not available'}{' '}
-                <span className="muted">· unverified example</span>
+                <span className="muted">
+                  · unverified {selected.isExample ? 'example' : 'published store contact'}
+                </span>
               </dd>
               <dt>Decision-maker email</dt>
               <dd>Not researched · no verified identity</dd>
@@ -1970,16 +2063,29 @@ function Leads({ data, workspaceId }: { data: Snapshot; workspaceId: string }) {
             </ul>
             <h3>Source evidence</h3>
             <p className="source-evidence">{selected.sourceUrl}</p>
+            {selected.sourceEvidence?.map((evidence) => (
+              <div key={evidence.sourceId + evidence.externalId} className="source-evidence-card">
+                <strong>
+                  {evidence.sourceId} · {evidence.externalId}
+                </strong>
+                <p>{evidence.sourceUrl}</p>
+                <small>
+                  {evidence.license}
+                  <br />
+                  Retrieved {new Date(evidence.observedAt).toLocaleString()}
+                </small>
+              </div>
+            ))}
             <p className="muted">
               Observed {new Date(selected.createdAt).toLocaleString()}
               <br />
-              Sources checked: {selected.sourcesChecked.join(', ')}
+              Contributing sources: {selected.sourcesChecked.join(', ')}
               <br />
-              No external research or verification was performed.
+              Public listing data is not identity or deliverability verification.
             </p>
             <div className="summary-safety">
               <LockKeyhole size={20} />
-              <p>Example leads are never eligible for live outreach.</p>
+              <p>Live outreach remains disabled for all leads.</p>
             </div>
           </section>
         </div>
@@ -2072,8 +2178,8 @@ function Agents({ catalog, data }: { catalog: Catalog; data: Snapshot }) {
           detail="Configuration-driven registry"
         />
         <Metric
-          label="Enabled discovery tools"
-          value={1}
+          label="Registered discovery tools"
+          value={3}
           icon={Plug}
           detail="Mock discovery adapter only"
           tone="blue"
@@ -2228,7 +2334,7 @@ function Analytics({ data }: { data: Snapshot }) {
       <SectionTitle
         eyebrow="OPERATIONAL ANALYTICS"
         title="See the work behind the growth."
-        description="Measured workflow activity. Synthetic leads stay separate from business performance."
+        description="Measured workflow activity. Listing data stays separate from verified sales performance."
       />
       <div className="metrics-grid">
         <Metric
@@ -2274,7 +2380,7 @@ function Analytics({ data }: { data: Snapshot }) {
         <div>
           <h3>Revenue metrics arrive with real operations</h3>
           <p>
-            No sales, conversion, or SEO performance is simulated. Those modules will report actual
+            No sales, conversion, or SEO performance is fabricated. Those modules will report actual
             business data once their integrations are implemented.
           </p>
         </div>
@@ -2297,7 +2403,15 @@ function Integrations({ catalog }: { catalog: Catalog }) {
               <div className="form-icon">
                 <Database size={22} />
               </div>
-              <Status value={source.status === 'simulated' ? 'simulated' : 'planned'} />
+              <Status
+                value={
+                  source.status === 'simulated'
+                    ? 'simulated'
+                    : source.status === 'available'
+                      ? 'ready'
+                      : 'disabled'
+                }
+              />
             </div>
             <h2>{source.name}</h2>
             <p>{source.description}</p>
@@ -2401,7 +2515,7 @@ function SettingsPage({ mode }: { mode: string }) {
                 : 'Redis + BullMQ · separate worker'}
             </dd>
             <dt>Discovery</dt>
-            <dd>Mock adapter only</dd>
+            <dd>Overture Maps / OpenStreetMap · mock mode retained</dd>
             <dt>AI model providers</dt>
             <dd>Configured interfaces · transports disabled</dd>
             <dt>Live outreach</dt>
@@ -2428,19 +2542,19 @@ function SettingsPage({ mode }: { mode: string }) {
           <h2>What’s next</h2>
           <div className="roadmap-inline">
             <div>
-              <span className="label-mini">PHASE 1 · CURRENT</span>
+              <span className="label-mini">PHASE 1 · FOUNDATION</span>
               <h3>Foundation & mock discovery</h3>
               <p>Workspaces, durable jobs, harness, provenance, and example results.</p>
             </div>
             <div>
-              <span className="label-mini neutral-label">PHASE 2 · PLANNED</span>
+              <span className="label-mini">PHASE 2 · CURRENT</span>
               <h3>Permitted real-world discovery</h3>
               <p>
                 Source access review, geographic extraction, crawling safeguards, and attribution.
               </p>
             </div>
             <div>
-              <span className="label-mini neutral-label">LATER</span>
+              <span className="label-mini neutral-label">PHASE 3 · PLANNED</span>
               <h3>Research, then approved outreach</h3>
               <p>
                 Evidence-driven enrichment, verified contacts, and product-specific eligibility.

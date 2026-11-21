@@ -12,7 +12,7 @@ flowchart LR
   Redis --> Worker[Workflow worker]
   Worker --> Harness[Agent harness]
   Harness --> Tools[Validated permission-checked tools]
-  Tools --> Mock[Mock discovery adapter]
+  Tools --> Adapters[Mock / Overture / OSM discovery adapters]
   Worker -->|Checkpoints / leases / audit / provenance| DB
   Harness -. future .-> Models[OpenAI / Anthropic adapter contracts]
 ```
@@ -48,3 +48,19 @@ Each service query first checks workspace membership and a role permission, then
 Scale stateless Next/API replicas and BullMQ workers against PostgreSQL/Redis once production identity and operational hardening are completed. Add cursor-based API pagination, worker heartbeats, per-provider rate limiting, budget reservation, centralized telemetry, and source-safe egress for real data. Scheduled jobs and event schemas exist, but a scheduling UI/dispatcher and arbitrary workflow builder are not yet implemented.
 
 References: [PGlite persistence](https://pglite.dev/docs/filesystems), [BullMQ idempotence](https://docs.bullmq.io/patterns/idempotent-jobs), [BullMQ production requirements](https://docs.bullmq.io/guide/going-to-production), [BullMQ shutdown](https://docs.bullmq.io/guide/workers/graceful-shutdown).
+
+## Phase 2 discovery execution
+
+The Phase 1 runner and mock path are preserved. Real searches use `PagedDiscoveryAdapter.discoverPage` behind the same agent/workspace/workflow permission intersection. Census TIGERweb resolves an actual polygon and GEOID/FIPS identity; no postal address or business state is inferred from the search selector. ISO subdivision codes such as US-NC are normalized from published source values. Radius searches use a Census place internal point; ZIP searches use Census ZCTAs, which are not USPS delivery boundaries.
+
+Geographies are cached for seven days and snapshotted per job. Longitude-contiguous components, including antimeridian polygons, are split into unique quarter-degree partitions. Points are filtered by the selected polygon/radius and half-open partition bounds. Nationwide configuration expands into the fifty state boundaries; no nationwide live extraction was initiated. The plan caps at 50,000 partitions and each job is bounded by request/record limits. A limit produces explicit partial coverage, not a claim that the selected area was exhaustively searched.
+
+Each source/partition has a durable state, cursor, operation count, and error. A page's ingestion, provenance, counters, audit event, and cursor commit under the job's lease-token fence. Job heartbeats keep long network steps alive; pause/cancel invalidates the token and aborts active requests. Global provider leases enforce one active operation per source, renew during execution, and apply pacing before another operation. HTTP retries use exponential backoff and absolute deadlines. A failed source does not discard another source's results. Partial jobs expose their errors and can retry failed cursors.
+
+Overture resolves the latest dated STAC release once per source run and pins it. The adapter selects intersecting STAC asset bounds, queries GeoParquet using the v2 taxonomy and native geometry-to-WKB conversion, and uses an ID cursor rather than OFFSET. Native DuckDB is isolated in a scrubbed child process with bounded memory, threads, spill, output, and wall time. Only validated public Overture assets are allowed. Its official signed HTTP extension is downloaded over HTTPS and signature-checked by DuckDB; unsigned extensions are not enabled.
+
+OSM queries bounded Overpass partitions and preserves node/way/relation identity and actual contact/address tags. The public instance is restricted to local evaluation and cannot serve production, state, or nationwide jobs. A dedicated approved public endpoint is needed for larger operational use; private-network destinations remain prohibited. SmokeShops.com remains blocked following the access audit, so no Playwright/Crawlee collector runs against it.
+
+Real imports retain immutable original/normalized observations, source URLs, release/asset metadata, and license evidence. Exact source IDs and strong independent location signals merge into one canonical location. Shared phone/domain signals alone never merge chain branches. Ambiguous candidates enter an authenticated review queue. Human merges retain source observations and the old canonical row as an alias, while recording the decision and audit trail. Fixture/real origins cannot be merged.
+
+The UI defaults to Overture and adds source controls, source/origin filters, source-level statistics, and duplicate review. The legacy `sources_checked` location column represents contributing sources; attempted provider coverage is recorded on the discovery source run. Operational sales/conversion data and verified owners are not fabricated.

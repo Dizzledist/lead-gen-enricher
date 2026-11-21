@@ -7,6 +7,8 @@ export function runtimeConfig() {
       'Set INTERNAL_API_TOKEN (at least 32 characters), or use LOCAL_DEMO=true in development.',
     );
   if (process.env.ENABLE_LIVE_PROVIDERS === 'true' || process.env.ENABLE_LIVE_OUTREACH === 'true')
-    throw new Error('Live providers and outreach cannot be enabled in Phase 1.');
+    throw new Error(
+      'Paid/model providers and live outreach cannot be enabled. Public discovery is governed by workspace source controls.',
+    );
   return { demo, token, port: Number(process.env.API_PORT ?? 4000) };
 }

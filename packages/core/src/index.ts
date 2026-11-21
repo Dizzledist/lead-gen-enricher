@@ -91,6 +91,8 @@ export const SearchSchema = z
     options: z.record(z.string(), z.boolean()).default({}),
     mode: z.enum(['research', 'prepare_outreach']).default('research'),
     budgetCents: z.number().int().min(0).max(100000).default(0),
+    maxRequests: z.number().int().min(1).max(1000).optional(),
+    maxRecords: z.number().int().min(1).max(10000).optional(),
   })
   .superRefine((s, ctx) => {
     const issue = (path: string, message: string) =>
@@ -102,6 +104,8 @@ export const SearchSchema = z
     if (['city', 'radius'].includes(s.scope) && !s.city) issue('city', 'Enter a city.');
     if (s.scope === 'county' && !s.county) issue('county', 'Enter a county.');
     if (s.scope === 'zip' && !/^\d{5}$/.test(s.zip)) issue('zip', 'Enter a five-digit ZIP code.');
+    if (s.sources.includes('mock') && s.sources.length > 1)
+      issue('sources', 'Choose real discovery sources or mock fixtures separately.');
   });
 export type SearchConfig = z.infer<typeof SearchSchema>;
 export const DEFAULT_SEARCH: SearchConfig = {
@@ -198,7 +202,9 @@ export function scoreLead(c: Candidate) {
     contactConfidence: c.email ? 25 : c.phone ? 10 : 0,
     reasons: [
       'Retail category match',
-      'Physical location supplied',
+      c.address
+        ? 'Physical address supplied by source'
+        : 'Street address missing; no postal address inferred',
       c.website ? 'Website supplied by source' : 'Website unavailable',
       'Decision-maker identity not verified',
       c.isExample
@@ -264,6 +270,39 @@ export type DiscoveryJob = {
   error: string | null;
   createdAt: string;
   updatedAt: string;
+  coveragePartial?: boolean;
+  warnings?: string[];
+  sourceStats?: SourceRunStats[];
+};
+export type SourceRunStats = {
+  sourceId: string;
+  state: string;
+  requests: number;
+  listings: number;
+  inserted: number;
+  matched: number;
+  reviewCount: number;
+  errorCount: number;
+  rejected: number;
+  elapsedMs: number;
+  coveragePartial: boolean;
+  lastError: string | null;
+  release: string | null;
+  costCents: number;
+};
+export type SourceSetting = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  configured: boolean;
+  availability: string;
+  description: string;
+  attribution: string;
+  maxRequests: number;
+  pageSize: number;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+  collected: number;
 };
 export type Lead = {
   id: string;
@@ -285,6 +324,14 @@ export type Lead = {
   sourceUrl: string;
   sourcesChecked: string[];
   createdAt: string;
+  dataOrigin?: 'real' | 'mock' | 'imported' | 'manual';
+  sourceEvidence?: {
+    sourceId: string;
+    externalId: string;
+    sourceUrl: string;
+    license: string;
+    observedAt: string;
+  }[];
 };
 export type AuditEvent = {
   id: string;

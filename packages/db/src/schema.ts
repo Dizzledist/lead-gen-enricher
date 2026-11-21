@@ -7,6 +7,7 @@ import {
   boolean,
   primaryKey,
   uniqueIndex,
+  doublePrecision,
 } from 'drizzle-orm/pg-core';
 import type { SearchConfig, JobState } from '@businessos/core';
 const createdAt = () =>
@@ -70,6 +71,8 @@ export const discoveryJobs = pgTable(
     recordsFound: integer('records_found').notNull().default(0),
     duplicates: integer().notNull().default(0),
     error: text(),
+    coveragePartial: boolean('coverage_partial').notNull().default(false),
+    warnings: jsonb().$type<string[]>().notNull().default([]),
     idempotencyKey: text('idempotency_key').notNull(),
     leaseToken: text('lease_token'),
     leaseUntil: timestamp('lease_until', { withTimezone: true, mode: 'string' }),
@@ -89,6 +92,8 @@ export const storeLocations = pgTable('store_locations', {
   city: text().notNull(),
   state: text().notNull(),
   zip: text().notNull(),
+  latitude: doublePrecision(),
+  longitude: doublePrecision(),
   locationKey: text('location_key').notNull(),
   normalizedName: text('normalized_name').notNull(),
   category: text().notNull(),
@@ -96,6 +101,10 @@ export const storeLocations = pgTable('store_locations', {
   phone: text(),
   email: text(),
   isExample: boolean('is_example').notNull(),
+  dataOrigin: text('data_origin').$type<'real' | 'mock' | 'imported' | 'manual'>().notNull(),
+  socials: jsonb().$type<string[]>().notNull(),
+  operatingStatus: text('operating_status'),
+  mergedIntoId: text('merged_into_id'),
   researchStatus: text('research_status').notNull(),
   storeFit: integer('store_fit').notNull(),
   contactConfidence: integer('contact_confidence').notNull(),
@@ -116,3 +125,4 @@ export const auditEvents = pgTable('audit_events', {
 });
 // SQL migrations are authoritative for the full future-facing schema and composite
 // tenant foreign keys. Typed operational tables are expanded with each module.
+export * from './discovery-schema';

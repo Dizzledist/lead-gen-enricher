@@ -36,7 +36,7 @@ export const agents: AgentDefinition[] = [
     parentId: 'dizzle-business',
     workspaceId: 'dizzle',
     role: 'department',
-    tools: ['discovery.mock'],
+    tools: ['discovery.mock', 'discovery.osm', 'discovery.overture'],
     responsibilities: 'Discover businesses through approved adapters.',
   },
   {

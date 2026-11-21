@@ -1,0 +1,111 @@
+import {
+  pgTable,
+  text,
+  jsonb,
+  integer,
+  boolean,
+  timestamp,
+  bigint,
+  primaryKey,
+} from 'drizzle-orm/pg-core';
+import type { Boundary, Partition } from '@businessos/providers';
+export const workspaceSources = pgTable(
+  'workspace_sources',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    sourceId: text('source_id').notNull(),
+    enabled: boolean().notNull(),
+    maxRequests: integer('max_requests').notNull(),
+    pageSize: integer('page_size').notNull(),
+    paceMs: integer('pace_ms').notNull(),
+    lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+    lastError: text('last_error'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.sourceId] })],
+);
+export const geographyCache = pgTable('geography_cache', {
+  cacheKey: text('cache_key').primaryKey(),
+  boundary: jsonb().$type<Boundary>().notNull(),
+  sourceUrl: text('source_url').notNull(),
+  retrievedAt: timestamp('retrieved_at', { withTimezone: true }).notNull(),
+  validUntil: timestamp('valid_until', { withTimezone: true }).notNull(),
+});
+export const jobGeographies = pgTable(
+  'job_geographies',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    jobId: text('job_id').notNull(),
+    boundaryId: text('boundary_id').notNull(),
+    boundary: jsonb().$type<Boundary>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.boundaryId] })],
+);
+export const discoverySourceRuns = pgTable('discovery_source_runs', {
+  id: text().primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  jobId: text('job_id').notNull(),
+  sourceId: text('source_id').notNull(),
+  state: text().notNull(),
+  release: text(),
+  requests: integer().notNull(),
+  listings: integer().notNull(),
+  inserted: integer().notNull(),
+  matched: integer().notNull(),
+  reviewCount: integer('review_count').notNull(),
+  errorCount: integer('error_count').notNull(),
+  rejected: integer().notNull(),
+  elapsedMs: bigint('elapsed_ms', { mode: 'number' }).notNull(),
+  coveragePartial: boolean('coverage_partial').notNull(),
+  lastError: text('last_error'),
+  costCents: integer('cost_cents').notNull(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+});
+export const discoveryPartitions = pgTable('discovery_partitions', {
+  id: text().primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  jobId: text('job_id').notNull(),
+  sourceId: text('source_id').notNull(),
+  partitionKey: text('partition_key').notNull(),
+  boundaryId: text('boundary_id').notNull(),
+  partition: jsonb().$type<Partition>().notNull(),
+  state: text().notNull(),
+  cursor: text(),
+  requests: integer().notNull(),
+  error: text(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull(),
+});
+export const sourceObservations = pgTable('source_observations', {
+  id: text().primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  sourceRecordId: text('source_record_id').notNull(),
+  observationHash: text('observation_hash').notNull(),
+  raw: jsonb().notNull(),
+  normalized: jsonb().notNull(),
+  evidence: jsonb().notNull(),
+  observedAt: timestamp('observed_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+});
+export const providerLeases = pgTable('provider_leases', {
+  sourceId: text('source_id').primaryKey(),
+  owner: text(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  nextRequestAt: timestamp('next_request_at', { withTimezone: true }).notNull(),
+});
+export const mergeDecisions = pgTable('merge_decisions', {
+  id: text().primaryKey(),
+  workspaceId: text('workspace_id').notNull(),
+  jobId: text('job_id'),
+  locationId: text('location_id').notNull(),
+  otherLocationId: text('other_location_id'),
+  sourceRecordId: text('source_record_id'),
+  decision: text().notNull(),
+  reason: text().notNull(),
+  confidence: integer().notNull(),
+  actorId: text('actor_id').notNull(),
+  evidence: jsonb().notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+});

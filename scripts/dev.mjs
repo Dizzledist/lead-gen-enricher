@@ -1,6 +1,20 @@
 import { spawn } from 'node:child_process';
 import { config } from 'dotenv';
+import { createServer } from 'node:net';
 config({ quiet: true });
+for (const port of [Number(process.env.PORT || 3000), Number(process.env.API_PORT || 4000)]) {
+  await new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', () =>
+      reject(
+        new Error(
+          `BusinessOS port ${port} is already in use. Stop the existing app before restarting; do not open a portable database twice.`,
+        ),
+      ),
+    );
+    probe.listen(port, '127.0.0.1', () => probe.close(resolve));
+  });
+}
 const production = process.argv.includes('--production');
 const children = [];
 let stopping = false;

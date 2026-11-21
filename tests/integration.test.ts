@@ -27,7 +27,14 @@ describe('migration and workspace isolation', () => {
       db.orm,
       sql`SELECT name FROM schema_migrations`,
     );
-    expect(migrations).toHaveLength(2);
+    expect(migrations.map((m) => m.name)).toEqual(
+      expect.arrayContaining([
+        '0001_foundation.sql',
+        '0002_workspace_policies.sql',
+        '0004_real_discovery.sql',
+        '0005_provenance_integrity.sql',
+      ]),
+    );
     expect(await service.workspaces(admin)).toHaveLength(3);
   });
   it('denies nonmembers and planned workspaces', async () => {

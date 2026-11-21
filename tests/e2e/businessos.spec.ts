@@ -1,5 +1,27 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+test('runs the public-source job path with controlled fixtures and exposes source controls', async ({
+  page,
+}) => {
+  await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByRole('checkbox', { name: 'OpenStreetMap', exact: true }).check();
+  const name = 'EXAMPLE public-source E2E ' + Date.now();
+  await page.getByLabel('Search name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Start Search', exact: true }).click();
+  await expect(page.locator('.job-progress .status')).toHaveText('completed', { timeout: 30000 });
+  await expect(page.locator('.source-run-stats')).toContainText('osm');
+  await page.getByRole('link', { name: 'View results' }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await page.getByLabel('Filter lead source').selectOption('osm');
+  await expect(page.locator('tbody')).toContainText('EXAMPLE');
+  await page.screenshot({ path: 'artifacts/phase2-source-results.png', fullPage: true });
+  await page.goto('/workspaces/dizzle/sources');
+  await expect(
+    page.getByRole('heading', { name: 'Know where your pipeline comes from.' }),
+  ).toBeVisible();
+  const smoke = page.locator('.integration-card').filter({ hasText: 'SmokeShops.com' });
+  await expect(smoke.getByRole('button', { name: 'Enable', exact: true })).toBeDisabled();
+});
 test('renders the command center and keeps future workspaces separate', async ({ page }) => {
   await page.goto('/');
   await expect(
@@ -18,6 +40,7 @@ test('runs Charlotte research after the browser tab closes, filters results, and
   context,
 }) => {
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByRole('checkbox', { name: 'Example directory', exact: true }).check();
   const name = 'Charlotte E2E ' + Date.now();
   await page.getByLabel('Search name', { exact: true }).fill(name);
   await page.getByRole('button', { name: 'Preview Search', exact: true }).click();
@@ -59,6 +82,7 @@ test('runs Charlotte research after the browser tab closes, filters results, and
 });
 test('pauses and resumes a persistent job from the interface', async ({ page }) => {
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByRole('checkbox', { name: 'Example directory', exact: true }).check();
   await page.getByLabel('Search name', { exact: true }).fill('Pause resume ' + Date.now());
   await page.getByRole('button', { name: 'Start Search', exact: true }).click();
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -75,6 +99,7 @@ test('rejects cross-origin writes and exposes no horizontal overflow on mobile',
   expect(rejected.status()).toBe(403);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByRole('checkbox', { name: 'Example directory', exact: true }).check();
   await expect(page.getByRole('heading', { name: 'Find your next opportunity.' })).toBeVisible();
   await page.screenshot({ path: 'artifacts/lead-engine-mobile.png', fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(

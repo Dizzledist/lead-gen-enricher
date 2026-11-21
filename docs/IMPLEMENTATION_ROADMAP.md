@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+Current status: Phase 1 is preserved and Phase 2 public discovery is implemented. Overture's bounded Charlotte live sample collected 27 real locations; OSM's public endpoint returned HTTP 502; SmokeShops.com remains blocked. No nationwide crawl was initiated. See PHASE_STATUS.md and LIVE_VALIDATION.md for verification boundaries.
+
 ## Phase 1 — Foundation and mock discovery
 
 Multi-workspace platform, traditional SaaS interface, deterministic agent/tool harness, durable checkpointed jobs, SQL schema/migrations, mock discovery, conservative deduplication, score explanations, job/result pages, CSV export, and automated tests. Cheddr/HITT exist as isolated workspaces without operational modules. See PHASE_STATUS.md for verification and remaining limits.

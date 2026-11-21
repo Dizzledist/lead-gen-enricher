@@ -17,6 +17,8 @@ export default defineConfig({
       RUNTIME_MODE: 'portable',
       LOCAL_DEMO: 'true',
       JOB_STEP_DELAY_MS: '200',
+      BUSINESSOS_TEST_FIXTURES: 'true',
+      NEXT_DIST_DIR: '.next-e2e',
     },
   },
 });

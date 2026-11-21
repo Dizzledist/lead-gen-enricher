@@ -7,6 +7,7 @@ import { readFile, readdir, mkdir } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import lockfile from 'proper-lockfile';
 import * as schema from './schema';
 export type Db =
   ReturnType<typeof drizzlePglite<typeof schema>> | ReturnType<typeof drizzlePg<typeof schema>>;
@@ -66,12 +67,27 @@ export async function connectDatabase(options?: {
     ? undefined
     : resolve(options?.dataDir ?? process.env.DATA_DIR ?? '.data/postgres');
   if (dataDir) await mkdir(dataDir, { recursive: true });
+  // PGlite is not a multi-process server. Never allow a second owner of a data directory.
+  const unlock = dataDir
+    ? await lockfile.lock(dataDir, { realpath: false, retries: 0, stale: 60000, update: 10000 })
+    : undefined;
   const pg = new PGlite(dataDir);
-  await pg.waitReady;
+  try {
+    await pg.waitReady;
+  } catch (error) {
+    await unlock?.();
+    throw error;
+  }
   return {
     orm: drizzlePglite(pg, { schema }),
     mode: 'portable',
-    close: () => pg.close(),
+    close: async () => {
+      try {
+        await pg.close();
+      } finally {
+        await unlock?.();
+      }
+    },
     raw: (q) => pg.exec(q),
     applyMigration: async (content, name, checksum) => {
       await pg.transaction(async (tx) => {
