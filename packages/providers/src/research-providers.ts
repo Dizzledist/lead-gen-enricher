@@ -10,7 +10,10 @@ export const stateResearchCapabilities = STATES.map(([state, name]) => ({
   licensing: {
     access: 'unconfigured',
     enabled: false,
-    reason: 'No state licensing transport is activated.',
+    reason:
+      state === 'CO'
+        ? 'A reviewed, bounded Public Domain API importer is available; matching requires saved source records.'
+        : 'No state licensing transport is activated.',
   },
 }));
 export const researchProviders = [

@@ -17,6 +17,10 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
   const $ = load(html),
     title = $('title').text().trim().slice(0, 300),
     claims: ResearchClaim[] = [];
+  // Public customer reviews are not company-published contact or role evidence.
+  $(
+    '[itemprop="review"], [itemtype$="/Review"], .ti-widget, .ti-review-item, .google-review, .wp-gr',
+  ).remove();
   const base = {
     sourceUrl: url,
     title,
@@ -62,7 +66,10 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
         association,
         personConfidence: person ? 80 : 0,
         contactConfidence: person ? 80 : 0,
-        roleConfidence: person && role !== 'unknown' ? 80 : 0,
+        roleConfidence: person && role !== 'unknown' ? (/\bfounder\b/i.test(excerpt) ? 60 : 80) : 0,
+        ...(/\bfounder\b/i.test(excerpt)
+          ? { classificationReason: 'A founder statement does not establish current ownership.' }
+          : {}),
         emailBusinessConfidence:
           association === 'business' ? 80 : association === 'person' ? 75 : 35,
       }),
@@ -83,6 +90,7 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
             .toLowerCase()
             .includes(r),
         )?.[1] ?? 'unknown';
+    if (/^(Review|Comment)$/i.test(type)) return;
     if (person && role !== 'unknown')
       add('person', person, person, 'json-ld', JSON.stringify(o).slice(0, 600), person, role);
     for (const kind of ['email', 'telephone'] as const)
@@ -189,6 +197,18 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
     );
   const links: string[] = [];
   for (const match of text.matchAll(
+    /\b(?:owned(?: and operated)? by|owner is|general manager is|purchasing manager is|buyer is)\s+([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\b/g,
+  )) {
+    const context = text.slice(Math.max(0, match.index! - 40), match.index!);
+    if (/(?:not|formerly|previously|used to be)\s*$/i.test(context)) continue;
+    const role = /purchasing manager|buyer is/.test(match[0])
+      ? 'buyer'
+      : /general manager/.test(match[0])
+        ? 'manager'
+        : 'owner';
+    add('person', match[1], match[0], 'explicit-role-statement', match[0], match[1], role);
+  }
+  for (const match of text.matchAll(
     /\b([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2}) is (?:the |a |co-)?(owner|founder|general manager|purchasing manager|buyer)\b/g,
   ))
     add(
@@ -235,7 +255,7 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
     hash: createHash('sha256').update(html).digest('hex'),
     claims: [
       ...new Map(
-        claims.map((c) => [[c.kind, c.value, c.person, c.association].join('|'), c]),
+        claims.map((c) => [[c.kind, c.value, c.person, c.role, c.association].join('|'), c]),
       ).values(),
     ].slice(0, 500),
     links: [...new Set(links)].slice(0, 100),

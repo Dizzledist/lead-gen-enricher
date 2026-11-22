@@ -16,6 +16,7 @@ import { CoverageService } from './enrichment/coverage-service';
 import { pendingEnrichment, runEnrichmentBatch } from './enrichment/engine';
 import { fixtureEnrichmentRuntime } from './enrichment/test-fixtures';
 import { PipelineService, reconcilePipelines } from './pipeline/service';
+import { RecoveryService } from './enrichment/recovery-service';
 const config = runtimeConfig();
 if (process.env.BUSINESSOS_TEST_FIXTURES === 'true' && process.env.NODE_ENV === 'production')
   throw new Error('Automated test fixtures cannot be enabled in production.');
@@ -28,6 +29,7 @@ const service = new BusinessService(db, fixtureRuntime);
 const enrichment = new EnrichmentService(db);
 const coverage = new CoverageService(db);
 const pipelines = new PipelineService(db);
+const recovery = new RecoveryService(db);
 const enrichmentFixtures =
   process.env.BUSINESSOS_TEST_FIXTURES === 'true' ? fixtureEnrichmentRuntime() : undefined;
 const queue = db.mode === 'postgres' ? createQueue() : undefined;
@@ -111,11 +113,36 @@ const server = createServer(async (req, res) => {
       result = { sources: sourceCatalog, agents };
     else {
       const match = url.pathname.match(
-        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review|research-settings|research-import|research-report|research-identity-review|research-workflows|research-workflow-detail|research-dashboard)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
+        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review|research-settings|research-import|research-report|research-identity-review|research-workflows|research-workflow-detail|research-dashboard|lead-reviews|lead-review-decision|retry-missing|provider-preparations|public-record-sources|public-record-import)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
       );
       if (!match) throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
       const [, workspaceId, resource, jobId, action] = match;
-      if (resource === 'research-dashboard' && req.method === 'GET')
+      if (resource === 'lead-reviews' && req.method === 'GET')
+        result = await recovery.list(
+          userId,
+          workspaceId,
+          url.searchParams.get('locationId') ?? undefined,
+        );
+      else if (resource === 'lead-reviews' && req.method === 'POST')
+        result = await recovery.propose(userId, workspaceId, await body(req));
+      else if (resource === 'lead-review-decision' && req.method === 'POST')
+        result = await recovery.decide(userId, workspaceId, await body(req));
+      else if (resource === 'retry-missing' && req.method === 'POST')
+        result = await recovery.retry(
+          userId,
+          workspaceId,
+          await body(req),
+          String(req.headers['idempotency-key'] ?? ''),
+        );
+      else if (resource === 'provider-preparations' && req.method === 'GET')
+        result = await recovery.providers(userId, workspaceId);
+      else if (resource === 'provider-preparations' && req.method === 'POST')
+        result = await recovery.providers(userId, workspaceId, await body(req));
+      else if (resource === 'public-record-sources' && req.method === 'GET')
+        result = await recovery.publicSources(userId, workspaceId);
+      else if (resource === 'public-record-import' && req.method === 'POST')
+        result = await recovery.importPublic(userId, workspaceId, await body(req));
+      else if (resource === 'research-dashboard' && req.method === 'GET')
         result = await pipelines.dashboard(userId, workspaceId);
       else if (resource === 'research-workflows' && req.method === 'GET')
         result = await pipelines.list(userId, workspaceId);
@@ -288,6 +315,8 @@ const server = createServer(async (req, res) => {
           'sourceUrl',
           'sourcesChecked',
           'sourceEvidence',
+          'categoryReviewed',
+          'corrections',
           'createdAt',
         ] as const;
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');

@@ -50,3 +50,7 @@ The existing search specialist receives `research.search`; identity receives `re
 ## Unified research coordination
 
 Unified lead research adds a deterministic parent coordinator around existing discovery and contact workers. It exposes no SQL, filesystem, secret or communication tool to agents. Parent planning snapshots workspace settings, checks current permission, atomically creates existing child jobs/outbox entries and reports persisted progress. Children still use the validated tool/grant intersection, active-token fence, source restrictions and evidence contracts. Agent instances are resolved by workspace and definition, rather than assuming a shared instance ID. No model transport or outreach was enabled.
+
+## Contact recovery boundary
+
+Website resolution executes inside `contact-enrichment-v1` using the existing validated website/evaluation tools and current agent/workspace/workflow grants. Candidate lookup, scheduling, extraction and matching are deterministic. New proposal/approval actions create the same durable parent/child jobs and outboxes; no independent agent runner, model call or unrestricted tool was introduced. Host budgets, cancellation and worker fences remain authoritative. Fixture-only search exercises the existing search boundary; no credential or preparation setting unlocks live paid calls. The reviewed Colorado import is an authenticated fixed-source service operation, not a general agent downloader. External distributed execution remains unverified.

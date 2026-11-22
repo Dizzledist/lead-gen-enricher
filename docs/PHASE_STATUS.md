@@ -1,4 +1,21 @@
-# Phase status - unified lead discovery and enrichment
+# Phase status - contact recovery and public research
+
+## Current contact recovery extension
+
+This phase extends `ff54c58` on `feat/contact-recovery-review`, following [the request](CONTACT_RECOVERY_SPEC.md). [Implementation and measured results](CONTACT_RECOVERY.md) supersede the older status sections below.
+
+- **Implemented:** automatic website candidate resolution through existing workers; independent name/location proof, original URL preservation, uncertain-candidate review, protected human corrections, and automatic research after website proposal/approval. Search strategies and supporting-page corroboration are fixture tested; live paid search stays disabled.
+- **Implemented:** eight review types, note-required decisions with optimistic revisions, historical review backfill, six separate confidence values, selected **Retry Missing Fields** through one bounded parent, corrected category/website provenance in API and export.
+- **Live validated:** Colorado's public-domain tobacco-license API, bounded cursor imports, publisher-date and expired-term warnings. All 50 states have configuration entries; only Colorado has this reviewed API. Twenty imported records are historical identity evidence, not current license or owner verification.
+- **Implemented:** explicit named-role extraction with founder/historical/customer-review safeguards; research continues for missing email after a supported person is found. OSM bounded retries, durable dense-partition subdivision and explicit partial coverage. SmokeShops.com remains disabled.
+- **Prepared/disabled:** SerpApi, Openmart, Data Axle, Clay, FullEnrich, email verification and phone line-type configuration/contracts/fixtures. Planning budgets can be saved; actual execution remains hard disabled and cannot be enabled by environment changes.
+- **Schema:** additive immutable migrations 0012 (four tenant tables) and 0013 (historical review backfill); forced RLS/composite tenant FKs and aligned Drizzle types. Fresh validation now covers 65 common tables. Applied migration 0011 keeps its original CRLF bytes.
+- **Measured pilot:** 15 existing real businesses (seven Las Vegas, eight Charlotte), one corrected/recovered website, zero new emails/owners/buyers/person emails, ten businesses still missing email, all fifteen with unresolved review needs. Five existing email candidates retained; deliverability unknown. Fifty-two research operations plus two licensing API operations, $0 provider/model fees; compute cost unmeasured. The recovered site's candidate was identified interactively, then validated and applied automatically by the app. This is not automated live search validation.
+- **Infrastructure blocked:** PostgreSQL/PostGIS/Redis unavailable. External RLS, distributed workers, BullMQ restart/outage tests remain unexecuted. Portable tests do not prove distributed production readiness.
+
+Verification: **147 tests passed, one external infrastructure test skipped; ten browser scenarios passed.** Type checking, lint, formatting, fresh migration/seed/replay (65 tables) and production build passed. See [CONTACT_RECOVERY.md](CONTACT_RECOVERY.md) for measured outcomes and limits.
+
+## Prior unified lead discovery and enrichment
 
 ## Current unified workflow extension
 

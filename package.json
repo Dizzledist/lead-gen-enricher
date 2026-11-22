@@ -31,7 +31,8 @@
     "db:migrate": "tsx packages/db/src/cli.ts migrate",
     "db:seed": "tsx packages/db/src/cli.ts seed",
     "db:validate": "tsx packages/db/src/cli.ts validate",
-    "check": "npm run typecheck && npm run lint && npm test && npm run db:validate"
+    "check": "npm run typecheck && npm run lint && npm test && npm run db:validate",
+    "recovery:live": "tsx scripts/contact-recovery-live.ts"
   },
   "dependencies": {
     "@crawlee/basic": "^3.18.2",

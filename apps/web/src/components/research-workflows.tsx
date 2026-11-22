@@ -367,14 +367,19 @@ export function ResearchWorkflows({
               ))}
             </div>
             <ol className="pipeline-stages">
-              {Object.entries(job.stages).map(([key, s]) => (
-                <li key={key}>
-                  <strong>{stateLabel(key)}</strong>
-                  <span>
-                    {s.done} / {s.total} · {stateLabel(s.state)}
-                  </span>
-                </li>
-              ))}
+              {['discovery', 'deduplication', 'enrichment', 'verification', 'scoring']
+                .filter((key) => job.stages[key])
+                .map((key) => {
+                  const s = job.stages[key];
+                  return (
+                    <li key={key}>
+                      <strong>{stateLabel(key)}</strong>
+                      <span>
+                        {s.done} / {s.total} · {stateLabel(s.state)}
+                      </span>
+                    </li>
+                  );
+                })}
             </ol>
             <p className="muted">
               {job.requests} new research operations · ${(job.cost_cents / 100).toFixed(2)} provider

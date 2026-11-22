@@ -368,4 +368,26 @@ describe('permitted rendering and retries with controlled public responses', () 
     expect(result.requests).toBe(3);
     expect(result.pages.some((p) => p.httpStatus === 200 && p.finalUrl === url)).toBe(true);
   });
+  it('blocks public widget resources without turning them into business website candidates', async () => {
+    const calls: string[] = [];
+    const result = await researchWebsite({
+      website: url,
+      maxPages: 2,
+      allowRendering: true,
+      signal: AbortSignal.timeout(20000),
+      transport: {
+        get: async (target) => {
+          calls.push(target);
+          return target.endsWith('robots.txt')
+            ? res('', 404)
+            : res(
+                '<body><script src="https://cdn.fixture-widget.com/widget.js"></script><script>document.body.textContent="EXAMPLE official public store contact information is available here.";</script></body>',
+              );
+        },
+      },
+    });
+    expect(calls.some((target) => target.includes('cdn.fixture-widget.com'))).toBe(false);
+    expect(result.pages.some((p) => p.proposedUrl?.endsWith('widget.js'))).toBe(false);
+    expect(result.pages.some((p) => p.status === 'success' && p.rendered)).toBe(true);
+  }, 25000);
 });

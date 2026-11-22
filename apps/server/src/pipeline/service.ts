@@ -220,6 +220,10 @@ async function reconcileOne(db: Database, w: string, id: string) {
           sql`SELECT provider,content_hash FROM research_datasets WHERE workspace_id=${w} ORDER BY provider,id`,
         );
         for (const l of eligible.slice(0, o.maxLeads)) {
+          const websiteCandidates = await rows<{ url: string }>(
+            tx,
+            sql`SELECT DISTINCT url FROM website_candidates WHERE workspace_id=${w} AND location_id=${l.id} AND state<>'rejected' ORDER BY url LIMIT 50`,
+          );
           const inputHash = digest({
             identity: {
               id: l.id,
@@ -242,7 +246,8 @@ async function reconcileOne(db: Database, w: string, id: string) {
             },
             settings: p.config.settings,
             datasets,
-            version: 1,
+            websiteCandidates,
+            version: 2,
           });
           await tx.execute(
             sql`INSERT INTO lead_research_targets(workspace_id,parent_id,location_id,input_hash) VALUES(${w},${p.id},${l.id},${inputHash}) ON CONFLICT DO NOTHING`,
@@ -255,6 +260,7 @@ async function reconcileOne(db: Database, w: string, id: string) {
       }
       let targets = await loadTargets(tx, w, p.id);
       for (const t of targets.filter((t) => t.state === 'pending')) {
+        if (o.retryMissing) continue;
         const [old] = await rows<{ id: string; batch_id: string; state: string }>(
           tx,
           sql`SELECT j.id,j.batch_id,j.state FROM lead_research_targets t JOIN enrichment_jobs j ON j.id=t.enrichment_job_id AND j.workspace_id=t.workspace_id WHERE t.workspace_id=${w} AND t.location_id=${t.location_id} AND t.input_hash=${t.input_hash} AND t.parent_id<>${p.id} AND t.created_at>now()-interval '7 days' AND j.state NOT IN('failed','cancelled') ORDER BY t.created_at DESC LIMIT 1`,
@@ -309,6 +315,7 @@ async function reconcileOne(db: Database, w: string, id: string) {
             researchSettings: p.config.settings,
             requestedFields: o.requestedFields,
             phoneChecks: o.phoneChecks,
+            retryMissing: o.retryMissing,
           });
           const batch = await createEnrichmentBatch(
             tx,
@@ -354,6 +361,13 @@ async function reconcileOne(db: Database, w: string, id: string) {
         ...new Set([...p.config.unconfigured, ...skipped.map((s) => s.provider)]),
       ];
       counts.unconfigured_sources = unconfigured.length;
+      const [recovery] = await rows<{ pending: number; corrected: number; recovered: number }>(
+        tx,
+        sql`SELECT (SELECT count(*)::int FROM lead_review_items r WHERE r.workspace_id=${w} AND r.state='pending' AND r.location_id IN(SELECT location_id FROM lead_research_targets WHERE workspace_id=${w} AND parent_id=${p.id})) AS pending,(SELECT count(*)::int FROM lead_corrections c WHERE c.workspace_id=${w} AND c.field='website' AND c.location_id IN(SELECT location_id FROM lead_research_targets WHERE workspace_id=${w} AND parent_id=${p.id})) AS corrected,(SELECT coalesce(sum((r.result->>'usableRecovered')::int),0)::int FROM research_provider_runs r WHERE r.workspace_id=${w} AND r.provider='website-resolution' AND r.job_id IN(SELECT enrichment_job_id FROM lead_research_targets WHERE workspace_id=${w} AND parent_id=${p.id})) AS recovered`,
+      );
+      counts.pending_reviews = recovery?.pending ?? 0;
+      counts.websites_corrected = recovery?.corrected ?? 0;
+      counts.usable_websites_recovered = recovery?.recovered ?? 0;
       const unfinished = targets.some(
         (t) =>
           t.state === 'pending' ||
@@ -413,6 +427,7 @@ async function reconcileOne(db: Database, w: string, id: string) {
           'Research selection or request budget reached; outstanding leads remain visible.',
         );
       const review =
+        (!!counts.pending_reviews && !counts.skipped_budget && !counts.selection_limited) ||
         !!counts.category_reviews ||
         targets.some(
           (t) =>
@@ -434,10 +449,10 @@ async function reconcileOne(db: Database, w: string, id: string) {
           : 'enriching';
       const state = unfinished
         ? stage
-        : review
-          ? 'awaiting_review'
-          : counts.child_failures === targets.length && targets.length > 0
-            ? 'failed'
+        : counts.child_failures === targets.length && targets.length > 0
+          ? 'failed'
+          : review
+            ? 'awaiting_review'
             : partial
               ? 'partially_completed'
               : 'research_completed';
@@ -474,7 +489,7 @@ async function contactMetrics(tx: Executor, w: string, id: string, settings: Res
  count(*) FILTER(WHERE EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${w} AND c.location_id=t.location_id AND c.review_status<>'rejected' AND c.role='owner' AND c.name IS NOT NULL AND c.identity_confidence>=${settings.thresholds.owner} AND c.role_confidence>=${settings.thresholds.owner}))::int AS owners,
  count(*) FILTER(WHERE EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${w} AND c.location_id=t.location_id AND c.review_status<>'rejected' AND c.role='buyer' AND c.name IS NOT NULL AND c.identity_confidence>=${settings.thresholds.buyer} AND c.role_confidence>=${settings.thresholds.buyer}))::int AS buyers,
  count(*) FILTER(WHERE EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.workspace_id=c.workspace_id AND e.contact_id=c.id WHERE c.workspace_id=${w} AND c.location_id=t.location_id AND c.review_status<>'rejected' AND e.review_status<>'rejected' AND e.association='person' AND e.person_confidence>=85 AND e.contact_confidence>=85 AND e.deliverability='deliverable'))::int AS verified_person_emails,
- count(*) FILTER(WHERE EXISTS(SELECT 1 FROM source_records sr WHERE sr.workspace_id=${w} AND sr.location_id=t.location_id AND (SELECT so.evidence->'categoryMatch'->>'reviewRequired' FROM source_observations so WHERE so.workspace_id=${w} AND so.source_record_id=sr.id ORDER BY so.created_at DESC,so.id DESC LIMIT 1)='true'))::int AS category_reviews,
+ count(*) FILTER(WHERE EXISTS(SELECT 1 FROM source_records sr WHERE sr.workspace_id=${w} AND sr.location_id=t.location_id AND NOT EXISTS(SELECT 1 FROM lead_corrections lc WHERE lc.workspace_id=${w} AND lc.location_id=t.location_id AND lc.field='category') AND (SELECT so.evidence->'categoryMatch'->>'reviewRequired' FROM source_observations so WHERE so.workspace_id=${w} AND so.source_record_id=sr.id ORDER BY so.created_at DESC,so.id DESC LIMIT 1)='true'))::int AS category_reviews,
  count(*) FILTER(WHERE (l.email IS NULL OR EXISTS(SELECT 1 FROM contacts cx JOIN contact_emails ex ON ex.contact_id=cx.id AND ex.workspace_id=cx.workspace_id WHERE cx.workspace_id=${w} AND cx.location_id=l.id AND ex.email=l.email AND ex.review_status='rejected')) AND NOT EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.workspace_id=c.workspace_id AND e.contact_id=c.id WHERE c.workspace_id=${w} AND c.location_id=t.location_id AND c.review_status<>'rejected' AND e.review_status<>'rejected' AND e.deliverability<>'invalid'))::int AS missing_email,
  count(*) FILTER(WHERE EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.workspace_id=c.workspace_id AND e.contact_id=c.id WHERE c.workspace_id=${w} AND c.location_id=t.location_id AND c.review_status<>'rejected' AND e.review_status<>'rejected' AND e.deliverability='unknown'))::int AS verification_pending
  FROM lead_research_targets t JOIN store_locations l ON l.id=t.location_id AND l.workspace_id=t.workspace_id WHERE t.workspace_id=${w} AND t.parent_id=${id}`,

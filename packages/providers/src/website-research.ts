@@ -22,6 +22,20 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
   const root = researchUrl(options.website),
     transport = options.transport ?? new ResearchHttp(),
     pages: ResearchPage[] = [...(options.cached ?? [])];
+  const scopedUrl = (value: string, propose = true) => {
+    try {
+      return researchUrl(value, root.hostname);
+    } catch (e) {
+      if (propose && e instanceof SourceError && e.code === 'DOMAIN_RESTRICTED') {
+        try {
+          e.targetUrl = researchUrl(value).href;
+        } catch {
+          /* Unsafe destination remains blocked. */
+        }
+      }
+      throw e;
+    }
+  };
   let requests = 0,
     fatal: unknown,
     limited = false;
@@ -55,7 +69,7 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
   });
   const fetchOne = async (url: string) => {
     options.signal.throwIfAborted();
-    const target = researchUrl(url, root.hostname);
+    const target = scopedUrl(url);
     for (let attempt = 0; ; attempt++) {
       await options.beforeRequest?.(target.hostname);
       requests++;
@@ -87,7 +101,7 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
       res = await fetchOne(target),
       hops = 0;
     while ([301, 302, 303, 307, 308].includes(res.status) && res.location && hops++ < 5) {
-      target = researchUrl(new URL(res.location, target).href, root.hostname).href;
+      target = scopedUrl(new URL(res.location, target).href).href;
       res = await fetchOne(target);
     }
     if (res.status !== 200 && ![404, 410].includes(res.status))
@@ -115,7 +129,7 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
   const get = async (value: string, depth: number) => {
     lastPageResponse = null;
     renderAttempted = false;
-    let url = researchUrl(value, root.hostname);
+    let url = scopedUrl(value);
     for (let hops = 0; hops <= 5; hops++) {
       const rules = await policy(url.origin);
       if (
@@ -152,7 +166,7 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
       const res = await fetchOne(url.href);
       lastPageResponse = { url: url.href, status: res.status };
       if ([301, 302, 303, 307, 308].includes(res.status) && res.location) {
-        url = researchUrl(new URL(res.location, url).href, root.hostname);
+        url = scopedUrl(new URL(res.location, url).href);
         continue;
       }
       if (res.status !== 200)
@@ -203,8 +217,8 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
             url.href,
             res,
             options.signal,
-            async (target) => {
-              let next = researchUrl(target, root.hostname);
+            async (target, isDocument) => {
+              let next = scopedUrl(target, isDocument);
               for (let redirects = 0; redirects <= 5; redirects++) {
                 const rules = await policy(next.origin);
                 if (
@@ -218,7 +232,7 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
                   );
                 const response = await fetchOne(next.href);
                 if ([301, 302, 303, 307, 308].includes(response.status) && response.location) {
-                  next = researchUrl(new URL(response.location, next).href, root.hostname);
+                  next = scopedUrl(new URL(response.location, next).href, isDocument);
                   continue;
                 }
                 if (
@@ -351,6 +365,9 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
                 failureCategory: diagnostic.category,
                 retryEligible: diagnostic.retryable,
                 rendered: renderAttempted,
+                ...(error instanceof SourceError && error.targetUrl
+                  ? { proposedUrl: error.targetUrl }
+                  : {}),
               });
               if (/TERMS_|ROBOTS_|BUDGET/.test(code)) {
                 limited = true;

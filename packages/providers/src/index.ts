@@ -142,3 +142,5 @@ export * from './contact-verification';
 export * from './research-registry';
 export * from './research-datasets';
 export * from './research-search';
+export * from './public-records';
+export * from './prepared-enrichment';

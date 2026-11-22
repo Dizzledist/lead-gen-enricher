@@ -32,6 +32,18 @@ export function researchQueries(input: ProviderInput & { address?: string; role?
     ...new Set(
       [
         `${name} ${place}`,
+        ...(input.missingFields.includes('website')
+          ? [
+              `${name} ${place} official website`,
+              ...(input.address ? [`${name} "${input.address}" ${place}`] : []),
+            ]
+          : []),
+        ...(input.missingFields.includes('legal_identity')
+          ? [`${name} ${place} legal business registered entity`]
+          : []),
+        ...(input.missingFields.includes('profile')
+          ? [`${name} ${place} official business profile`]
+          : []),
         ...[
           ...(input.missingFields.includes('owner') ? ['owner', 'founder', 'legal entity'] : []),
           ...(input.missingFields.includes('buyer')
@@ -56,6 +68,38 @@ export function researchQueries(input: ProviderInput & { address?: string; role?
 }
 export interface SearchApi {
   search(query: string, signal: AbortSignal): Promise<SearchHit[]>;
+}
+export function serpApiRequest(query: string, credential: string) {
+  const url = new URL('https://serpapi.com/search.json');
+  url.search = new URLSearchParams({
+    engine: 'google',
+    q: query,
+    api_key: credential,
+    num: '10',
+    gl: 'us',
+    hl: 'en',
+  }).toString();
+  return url;
+}
+export class FixtureSerpApiSearch implements SearchApi {
+  constructor(
+    private response: (request: {
+      query: string;
+      engine: 'google';
+      country: 'us';
+    }) => Promise<unknown>,
+  ) {}
+  async search(query: string, signal: AbortSignal) {
+    signal.throwIfAborted();
+    if (!query.includes('EXAMPLE'))
+      throw new AppError('FIXTURE_REQUIRED', 'Search fixtures require an EXAMPLE business.');
+    const hits = parseSerpApiResults(
+      await this.response({ query, engine: 'google', country: 'us' }),
+    );
+    if (hits.some((h) => !new URL(h.url).hostname.endsWith('.example')))
+      throw new AppError('FIXTURE_REQUIRED', 'Search fixture pages must use reserved domains.');
+    return hits;
+  }
 }
 export class SerpApiSearch implements SearchApi {
   constructor(
@@ -91,14 +135,7 @@ export class SerpApiSearch implements SearchApi {
   }
   private async configuredTransport(query: string, signal: AbortSignal) {
     // The activation route is deliberately absent. Never log this credential-bearing URL.
-    const url = new URL('https://serpapi.com/search.json');
-    url.search = new URLSearchParams({
-      engine: 'google',
-      q: query,
-      api_key: this.credential ?? '',
-      num: '10',
-      gl: 'us',
-    }).toString();
+    const url = serpApiRequest(query, this.credential ?? '');
     const response = await this.http.get(url.href, signal);
     if (response.status !== 200)
       throw new AppError(
@@ -142,6 +179,12 @@ export function corroborateSearchPage(
 export type ConfiguredSearchProvider = SearchResearchProvider;
 
 export function parseSerpApiResults(input: unknown) {
+  if (input && typeof input === 'object' && 'error' in input)
+    throw new AppError(
+      'SEARCH_PROVIDER_ERROR',
+      'Search provider reported an error; no result was accepted.',
+      502,
+    );
   const body = z
     .object({
       organic_results: z

@@ -132,3 +132,4 @@ export * from './enrichment-schema';
 export * from './research-coverage-schema';
 
 export * from './pipeline-schema';
+export * from './recovery-schema';

@@ -445,3 +445,82 @@ test('starts discovery and automatic enrichment with one search action and expos
   expect(detail.job.counts.examples_skipped).toBeGreaterThan(0);
   await page.screenshot({ path: 'artifacts/unified-enrichment.png', fullPage: true });
 });
+
+test('reviews a website correction, queues missing-field recovery and keeps paid preparation disabled', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByRole('checkbox', { name: 'Example directory', exact: true }).check();
+  await page.getByLabel('Research EXAMPLE results only (simulation)', { exact: true }).check();
+  const name = 'EXAMPLE recovery browser ' + Date.now();
+  await page.getByLabel('Search name', { exact: true }).fill(name);
+  const created = page.waitForResponse(
+    (r) => r.url().endsWith('/workspaces/dizzle/jobs') && r.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Start Search', exact: true }).click();
+  const job = await (await created).json();
+  const parent = page.locator('.pipeline-card').filter({ hasText: name });
+  await expect(parent.locator('.status')).toHaveText(
+    /awaiting review|partially completed|research completed/,
+    { timeout: 60000 },
+  );
+  await parent.getByRole('link', { name: 'Contacts and source evidence', exact: true }).click();
+  const results = await (
+      await page.request.get('/api/workspaces/dizzle/results?jobId=' + job.id)
+    ).json(),
+    lead = results[0];
+  await page.getByText('Contact recovery & review', { exact: true }).click();
+  await page.getByLabel('Show EXAMPLE reviews', { exact: true }).check();
+  await page.getByText('Propose a lead correction', { exact: true }).click();
+  await page.getByLabel('Business to review', { exact: true }).selectOption(lead.id);
+  await page
+    .getByLabel('Proposed correction value', { exact: true })
+    .fill('https://approved-browser.example/');
+  await page
+    .getByLabel('Correction supporting source', { exact: true })
+    .fill('https://registry.example/browser-proof');
+  await page
+    .getByLabel('Correction evidence note', { exact: true })
+    .fill('EXAMPLE proposed official website with independent business evidence.');
+  const proposed = page.waitForResponse(
+    (r) => r.url().endsWith('/workspaces/dizzle/lead-reviews') && r.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Save correction proposal', exact: true }).click();
+  const review = await (await proposed).json();
+  const card = page.locator('[data-review-id="' + review.id + '"]');
+  await expect(card).toContainText('https://approved-browser.example/');
+  await page.getByLabel('Access review for ' + review.id, { exact: true }).check();
+  await page
+    .getByLabel('Review decision note for ' + review.id, { exact: true })
+    .fill('EXAMPLE business association and permitted access reviewed.');
+  const decided = page.waitForResponse((r) =>
+    r.url().endsWith('/workspaces/dizzle/lead-review-decision'),
+  );
+  await card.getByRole('button', { name: 'Approve correction & retry', exact: true }).click();
+  const decision = await (await decided).json();
+  expect(decision.parentId).toBeTruthy();
+  await expect(page.getByRole('status')).toContainText('queued automatically');
+  await expect
+    .poll(async () => {
+      const records = await (
+        await page.request.get('/api/workspaces/dizzle/results?jobId=' + job.id)
+      ).json();
+      return records.find((l: { id: string }) => l.id === lead.id).website;
+    })
+    .toBe('https://approved-browser.example/');
+  await page.getByLabel('Select ' + lead.name, { exact: true }).check();
+  const retry = page.waitForResponse((r) => r.url().endsWith('/workspaces/dizzle/retry-missing'));
+  await page.getByRole('button', { name: /Retry Missing Fields/ }).click();
+  expect((await (await retry).json()).parentIds).toHaveLength(1);
+  await page.getByText('Prepare optional enrichment providers', { exact: true }).click();
+  await page.getByLabel('Prepared provider', { exact: true }).selectOption('openmart');
+  await page.getByLabel('Prepared job budget (cents)', { exact: true }).fill('100');
+  await page.getByRole('button', { name: 'Save provider preparation', exact: true }).click();
+  await expect(
+    page.getByText('Preparation saved. Live execution remains disabled.', { exact: true }),
+  ).toBeVisible();
+  await page.screenshot({ path: 'artifacts/contact-recovery-review.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

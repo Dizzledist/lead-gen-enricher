@@ -149,6 +149,7 @@ export const DatasetRecord = z.object({
   sourceUrl: z.string().url(),
   observedAt: z.string().datetime(),
   isExample: z.boolean().default(false),
+  sourceDetails: z.record(z.string(), z.unknown()).optional(),
 });
 export type DatasetRecord = z.infer<typeof DatasetRecord>;
 export const DatasetImport = z.object({

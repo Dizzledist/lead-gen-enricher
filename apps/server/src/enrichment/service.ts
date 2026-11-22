@@ -257,6 +257,9 @@ export class EnrichmentService {
       if (!changed.length)
         throw new AppError('NOT_FOUND', 'Contact evidence not found in this location.', 404);
       await researchAudit(tx, workspaceId, userId, 'contact.reviewed', v.locationId, v);
+      await tx.execute(
+        sql`UPDATE lead_review_items SET state=${v.decision === 'rejected' ? 'rejected' : v.decision === 'confirmed' ? 'approved' : 'pending'},revision=revision+1,note=${v.note},decided_by=${userId},decided_at=now() WHERE workspace_id=${workspaceId} AND location_id=${v.locationId} AND related_id=${v.id} AND kind IN('contact','owner_conflict','email','evidence') AND state='pending'`,
+      );
       return { ok: true };
     });
   }

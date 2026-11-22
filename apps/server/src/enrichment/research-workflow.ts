@@ -107,6 +107,7 @@ export async function resolvedFields(
   };
 }
 export async function processResearchStages(providers: ProviderId[], ctx: StageContext) {
+  if (ctx.requestedFields?.length === 0) return;
   const { db, workspaceId, jobId, location, signal, settings } = ctx;
   for (const provider of providers) {
     if (['website', 'verification'].includes(provider) || !settings.enabled.includes(provider))
@@ -177,10 +178,18 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
               .map(([k]) => k),
             inputHash: hash,
             budgetCents: 0,
+            personName: (
+              await scoped(db, workspaceId, (tx) =>
+                rows<{ name: string }>(
+                  tx,
+                  sql`SELECT name FROM contacts WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND role IN('owner','manager','buyer') AND name IS NOT NULL AND review_status<>'rejected' ORDER BY identity_confidence DESC LIMIT 1`,
+                ),
+              )
+            )[0]?.name,
           };
           const allHits: SearchHit[] = [];
           for (const query of researchQueries(input).slice(0, settings.maxSearches)) {
-            const queryHash = digest({ query, provider: 'search-query', version: 1 });
+            const queryHash = digest({ query, provider: 'search-query', version: 2 });
             const [saved] = await scoped(db, workspaceId, (tx) =>
               rows<{ result: { hits: SearchHit[] } }>(
                 tx,
@@ -193,7 +202,10 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
                 'research.search',
                 { locationId: location.id, query },
                 z.array(SearchHit).max(100),
-                () => ctx.search!.search(query, signal),
+                async () => {
+                  await ctx.beforeRequest('serpapi.com');
+                  return ctx.search!.search(query, signal);
+                },
                 grant,
                 workspaceId,
                 signal,

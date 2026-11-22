@@ -21,6 +21,7 @@ export const EnrichmentRequest = z.object({
     .max(5)
     .default(['business_email', 'owner', 'manager', 'buyer', 'owner_email']),
   phoneChecks: z.boolean().default(true),
+  retryMissing: z.boolean().default(false),
 });
 export type EnrichmentConfig = z.infer<typeof EnrichmentRequest>;
 export const ResearchClaim = z.object({
@@ -65,6 +66,7 @@ export const ResearchPage = z.object({
   retryEligible: z.boolean().optional(),
   rendered: z.boolean().optional(),
   identityText: z.string().max(12000).optional(),
+  proposedUrl: z.string().url().optional(),
 });
 export type ResearchPage = z.infer<typeof ResearchPage>;
 export const WebsiteResult = z.object({

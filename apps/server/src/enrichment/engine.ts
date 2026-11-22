@@ -28,7 +28,14 @@ import {
   ClaimOutput,
 } from '../../../../packages/agents/src/enrichment';
 import { digest, persistClaims, researchAudit, savePage, saveWebsiteAttempt } from './store';
-import { processResearchStages, coverageFields, type StageContext } from './research-workflow';
+import {
+  processResearchStages,
+  coverageFields,
+  resolvedFields,
+  type StageContext,
+} from './research-workflow';
+import { resolveBusinessWebsite, supportedWebsiteClaims } from './website-resolution';
+import { queueLeadReview } from './recovery-store';
 export type EnrichmentRuntime = {
   website: (options: WebsiteOptions) => Promise<WebsiteResult>;
   verify: (email: string, signal: AbortSignal) => Promise<EmailCheck>;
@@ -296,6 +303,14 @@ export async function runEnrichmentLead(
     await stage('enriching');
     const settings = ResearchSettings.parse(job.config.researchSettings ?? {}),
       ordered = settings.order.filter((p) => job.config.providers.includes(p));
+    if (job.config.retryMissing) {
+      const resolution = await scoped(db, workspaceId, (tx) =>
+        resolvedFields(tx, workspaceId, location.id, settings),
+      );
+      job.config.requestedFields = job.config.requestedFields.filter(
+        (f) => !resolution[f] || (f === 'owner' && resolution.conflicting),
+      );
+    }
     const beforeRequest: StageContext['beforeRequest'] = async (host) => {
       for (;;) {
         signal.throwIfAborted();
@@ -359,11 +374,12 @@ export async function runEnrichmentLead(
       name: location.name,
       city: location.city,
       state: location.state,
-      version: 3,
+      version: 4,
     });
     try {
       if (
         job.mode !== 'verify' &&
+        (!job.config.retryMissing || job.config.requestedFields.length > 0) &&
         job.config.providers.includes('website') &&
         location.website &&
         (!location.is_example || runtime.fixtures)
@@ -448,7 +464,7 @@ export async function runEnrichmentLead(
           ClaimOutput,
           async () =>
             evaluateWebsiteClaims(
-              websiteResult.pages.filter((p) => p.status === 'success').flatMap((p) => p.claims),
+              supportedWebsiteClaims({ location }, websiteResult.pages),
               location.is_example,
             ),
           authorization,
@@ -511,6 +527,18 @@ export async function runEnrichmentLead(
           sql`INSERT INTO research_provider_runs(id,workspace_id,job_id,location_id,provider,input_hash,state,error,finished_at) VALUES(${randomUUID()},${workspaceId},${id},${location.id},'website',${fingerprint},'failed',${JSON.stringify(diagnostic)}::jsonb,now()) ON CONFLICT(workspace_id,job_id,provider,input_hash) DO UPDATE SET state='failed',error=excluded.error,finished_at=now()`,
         );
       });
+    }
+    if (
+      job.config.fullResearch &&
+      job.mode !== 'verify' &&
+      job.config.providers.includes('website') &&
+      (!job.config.retryMissing || job.config.requestedFields.length > 0)
+    ) {
+      const recovery = await resolveBusinessWebsite(context, websiteResult, websiteState);
+      if (recovery.result) {
+        websiteResult = recovery.result;
+        websiteState = websiteResult.limited ? 'limited' : 'success';
+      }
     }
     if (job.mode !== 'verify' && websiteIndex >= 0)
       await processResearchStages(ordered.slice(websiteIndex + 1), context);
@@ -713,8 +741,96 @@ export async function runEnrichmentLead(
         }
       }
       await tx.execute(
-        sql`INSERT INTO research_profiles(workspace_id,location_id,status,fields,classification,last_researched) VALUES(${workspaceId},${location.id},${profileState},${JSON.stringify(fields)}::jsonb,${classification},now()) ON CONFLICT(workspace_id,location_id) DO UPDATE SET status=excluded.status,fields=excluded.fields,classification=excluded.classification,last_researched=now()`,
+        sql`INSERT INTO research_profiles(workspace_id,location_id,status,fields,classification,last_researched) VALUES(${workspaceId},${location.id},${profileState},${JSON.stringify(fields)}::jsonb,${classification},now()) ON CONFLICT(workspace_id,location_id) DO UPDATE SET status=excluded.status,fields=research_profiles.fields||excluded.fields,classification=excluded.classification,last_researched=now()`,
       );
+      if (job.config.fullResearch) {
+        for (const duplicate of await rows<{ id: string; reason: string }>(
+          tx,
+          sql`SELECT id,reason FROM duplicate_candidates WHERE workspace_id=${workspaceId} AND status='review' AND (location_a=${location.id} OR location_b=${location.id}) LIMIT 20`,
+        ))
+          await queueLeadReview(tx, workspaceId, location.id, 'duplicate', {
+            relatedId: duplicate.id,
+            sourceUrl: location.source_url,
+            evidence: { reason: duplicate.reason },
+            key: 'duplicate-' + duplicate.id,
+          });
+        if (owners.length > 1)
+          for (const owner of await rows<{ id: string; name: string }>(
+            tx,
+            sql`SELECT id,name FROM contacts WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND role='owner' AND name IS NOT NULL AND review_status<>'rejected'`,
+          ))
+            await queueLeadReview(tx, workspaceId, location.id, 'owner_conflict', {
+              relatedId: owner.id,
+              proposal: owner.name,
+              sourceUrl: location.source_url,
+              evidence: {
+                reason: 'Conflicting published owner identities; confirm or reject each claim.',
+              },
+            });
+        for (const email of await rows<{
+          id: string;
+          email: string;
+          source_url: string;
+          association: string;
+          deliverability: string;
+        }>(
+          tx,
+          sql`SELECT e.* FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=${location.id} AND e.review_status='unreviewed' AND c.review_status<>'rejected' LIMIT 30`,
+        ))
+          await queueLeadReview(tx, workspaceId, location.id, 'email', {
+            relatedId: email.id,
+            proposal: email.email,
+            sourceUrl: email.source_url,
+            evidence: {
+              deliverability: email.deliverability,
+              association: email.association,
+              emailId: email.id,
+              reason: 'Review association independently of mailbox deliverability.',
+            },
+          });
+        if (
+          (!owners.length && job.config.requestedFields.includes('owner')) ||
+          (!buyers.length && job.config.requestedFields.includes('buyer'))
+        )
+          await queueLeadReview(tx, workspaceId, location.id, 'decision_maker', {
+            sourceUrl: location.source_url,
+            evidence: {
+              ownerMissing: !owners.length,
+              buyerMissing: !buyers.length,
+              reason: 'Identity remains missing; resolving this review cannot invent a contact.',
+            },
+            key: 'missing-decision-maker',
+          });
+        const category = await rows(
+          tx,
+          sql`SELECT 1 FROM source_records s JOIN source_observations o ON o.source_record_id=s.id AND o.workspace_id=s.workspace_id WHERE s.workspace_id=${workspaceId} AND s.location_id=${location.id} AND o.evidence->'categoryMatch'->>'reviewRequired'='true' AND NOT EXISTS(SELECT 1 FROM lead_corrections c WHERE c.workspace_id=${workspaceId} AND c.location_id=${location.id} AND c.field='category') LIMIT 1`,
+        );
+        if (category.length) {
+          const [l] = await rows<{ category: string }>(
+            tx,
+            sql`SELECT category FROM store_locations WHERE workspace_id=${workspaceId} AND id=${location.id}`,
+          );
+          await queueLeadReview(tx, workspaceId, location.id, 'category', {
+            proposal: l.category,
+            sourceUrl: location.source_url,
+            evidence: {
+              reason: 'Source name suggests this category; product inventory is unverified.',
+            },
+            key: 'category-candidate',
+          });
+        }
+        if (websiteResult.pages.some((p) => p.error))
+          await queueLeadReview(tx, workspaceId, location.id, 'evidence', {
+            sourceUrl: location.website ?? location.source_url,
+            evidence: {
+              errors: websiteResult.pages
+                .filter((p) => p.error)
+                .map((p) => ({ url: p.url, error: p.error })),
+              reason: 'Unresolved source failure; access restrictions remain in force.',
+            },
+            key: 'website-failure-' + fingerprint,
+          });
+      }
       await tx.execute(
         sql`UPDATE enrichment_jobs SET state=${state},stage='finished',providers_checked=${JSON.stringify(attemptedProviders)}::jsonb,checkpoint='{"completed":true}'::jsonb,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id} AND lease_token=${token}`,
       );

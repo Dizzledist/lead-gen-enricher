@@ -19,6 +19,7 @@ export const PipelineOptions = z
     phoneChecks: z.boolean().default(true),
     excludeCustomers: z.boolean().default(true),
     includeExamples: z.boolean().default(false),
+    retryMissing: z.boolean().default(false),
   })
   .strict();
 export type PipelineOptions = z.infer<typeof PipelineOptions>;

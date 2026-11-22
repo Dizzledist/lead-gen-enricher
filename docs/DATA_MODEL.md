@@ -130,3 +130,16 @@ Migration 0011 was applied with CRLF line endings. Its path has a specific `-tex
 - `lead_research_targets`: composite workspace/parent/location key, input fingerprint, optional enrichment-job/batch links, reuse flag and pending/linked/skipped-budget state. Recent workspace/location/fingerprint lookup supports durable work reuse. Evidence stays in existing contact, page, observation and research tables.
 
 Both tables force RLS and use composite tenant foreign keys. Service queries also require workspace predicates and transaction-local RLS context. Membership and permission checks guard creation, reads and commands; coordination rechecks the initiating actor. Parent locks and child links recover after API restart without duplicate batches. Portable persistence/race tests pass; external non-superuser RLS and distributed lock/queue recovery remain unexecuted.
+
+## Contact recovery additions
+
+Migration `0012_contact_recovery.sql` adds four tenant tables, bringing common validation to **65 tables**. `recovery-schema.ts` aligns implemented Drizzle types. Every table forces tenant RLS and uses composite tenant foreign keys.
+
+- `website_candidates`: proposed URL, originating evidence/source, input hash, identity signals/confidence, access review and proposed/approved/rejected/failed state.
+- `lead_review_items`: eight issue kinds, dedupe key, proposal/related evidence, optimistic revision, decision note/actor and history timestamps. Repeated research preserves existing decisions.
+- `lead_corrections`: website/category authoritative value, original value, revision, human/supported authority and source/decision provenance. A human null website intentionally prevents rediscovery from refilling a rejected URL.
+- `provider_preparations`: disabled-only configuration, planning request/job/per-contact budgets and quoted prices. These records cannot authorize live calls.
+
+Migration `0013_existing_lead_reviews.sql` is a data-only historical review backfill. It establishes each workspace's transaction-local RLS context, creates missing real website/category/email issues without rewriting existing decisions, and resets the context. It creates no contacts or provider usage. Both migrations are additive and must not be edited after application.
+
+Six recovery confidence values are derived independently: business identity, owner association, manager association, purchasing authority, person-email association and email deliverability. They do not collapse into store fit or imply mailbox verification. Candidate/source caches and correction fingerprints participate in existing fenced jobs; source observations remain immutable.

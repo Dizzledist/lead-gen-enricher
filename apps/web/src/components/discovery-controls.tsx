@@ -158,8 +158,8 @@ export function JobSourceStats({ job }: { job: DiscoveryJob }) {
         </details>
       ))}
       <p className="muted">
-        Adapter requests count bounded page operations. DuckDB may issue multiple HTTP range
-        requests per query. Infrastructure costs are not included.
+        Coverage is limited to the sources, area and limits shown. Source failures remain in this
+        job’s history; reopening it does not run another search.
       </p>
     </div>
   );
@@ -350,7 +350,7 @@ export function DuplicateReview({
     }
   };
   return (
-    <div className="panel duplicate-review">
+    <div className="panel duplicate-review" id="duplicate-review">
       <div className="panel-heading">
         <div>
           <h2>Duplicate review queue</h2>

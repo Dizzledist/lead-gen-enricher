@@ -56,6 +56,16 @@ Field-level reports distinguish missing configuration, access blocks, budget lim
 
 The isolated Phase 4 pilot processed 27 records, recovered four website locations (seven usable, up from three), and found five new published email candidates: two business-linked and three requiring association review. Eighteen records still lack email. No new owner/buyer identity or person-email match was established; all mailboxes remain unverified for deliverability. No paid calls or outreach occurred. Detailed outcomes and infrastructure limits are in [live validation](docs/LIVE_VALIDATION.md).
 
+## Website recovery and corrections
+
+On **Dizzle - Enrichment**, open **Contact recovery & review**. Existing website/category/contact/email/evidence gaps appear alongside new research issues. Propose a website with source evidence; saving it automatically queues bounded validation. Strong name plus city and street/phone evidence supports automatic correction; uncertain changes require a note and access review. Approved website/category corrections automatically queue research and survive later discovery. Use the existing contact drawer to edit names, roles and associations; resolving a queue item alone does not verify an email. Duplicate merges use the existing duplicate controls and retain their reconciliation guard.
+
+Select leads and click **Retry Missing Fields** to share one bounded parent. Successful field evidence and source/page caches are retained. Website rejection preserves the rejected original and prevents rediscovery from silently filling it back in.
+
+The public-source form can import up to 100 Colorado tobacco-license records per page, with a cursor. The reviewed public-domain dataset's publisher date is January 14, 2025; all twenty sampled license terms were expired. Current renewal, store eligibility and ownership remain unknown. Other states require their own reviewed imports/configuration. Optional provider preparation saves planning budgets only; live search/commercial/email/phone verification remains disabled.
+
+The latest isolated pilot processed fifteen Vegas/Charlotte records and recovered one website, with zero new emails or supported owners/buyers. See [the full implementation and results](docs/CONTACT_RECOVERY.md). `npm run recovery:live -- --report-only` reads this run's saved isolated data; its ignored baseline exports are required. It never opens the running app's database. `--run` and `--candidate-followup` perform bounded public work in the separate pilot database and require those actual exports; they are not fresh-clone sample-data commands.
+
 ## PostgreSQL/PostGIS + Redis/BullMQ mode
 
 Install Docker Desktop (not available on the original development machine), then:

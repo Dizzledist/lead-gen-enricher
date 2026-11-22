@@ -1,10 +1,11 @@
 import { SourceError } from './types';
 import type { ResearchResponse } from './research-http';
+import { researchUrl } from './research-http';
 export async function renderResearchPage(
   url: string,
   initial: ResearchResponse,
   signal: AbortSignal,
-  fetchPermitted: (url: string) => Promise<ResearchResponse>,
+  fetchPermitted: (url: string, isDocument?: boolean) => Promise<ResearchResponse>,
 ) {
   const { chromium } = await import('playwright');
   const browser = await chromium.launch({
@@ -64,11 +65,25 @@ export async function renderResearchPage(
         }
         if (++count > 12)
           throw new SourceError('RENDER_LIMIT', 'Rendered page exceeds twelve subrequests.');
+        const target = researchUrl(request.url()),
+          isDocument =
+            request.resourceType() === 'document' && request.frame().parentFrame() === null;
+        if (request.resourceType() === 'document' && !isDocument) {
+          await route.abort();
+          return;
+        }
+        if (
+          !isDocument &&
+          target.hostname.replace(/^www\./, '') !== new URL(url).hostname.replace(/^www\./, '')
+        ) {
+          await route.abort();
+          return;
+        }
         deadline.throwIfAborted();
         const response =
           seed && request.url() === url
             ? ((seed = false), initial)
-            : await fetchPermitted(request.url());
+            : await fetchPermitted(request.url(), isDocument);
         if (response.status !== 200)
           throw new SourceError(
             'HTTP_ERROR',
@@ -84,7 +99,12 @@ export async function renderResearchPage(
           headers: { 'cache-control': 'no-store' },
         });
       } catch (error) {
-        fatal = error;
+        if (!(
+          route.request().resourceType() !== 'document' &&
+          error instanceof SourceError &&
+          error.code === 'DOMAIN_RESTRICTED'
+        ))
+          fatal = error;
         await route.abort().catch(() => {});
       }
     });
@@ -92,7 +112,12 @@ export async function renderResearchPage(
     context.on('page', (popup) => {
       if (popup !== page) void popup.close();
     });
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    try {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 10000 });
+    } catch (error) {
+      if (fatal) throw fatal;
+      throw error;
+    }
     await page
       .waitForFunction(
         () =>

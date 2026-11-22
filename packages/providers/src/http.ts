@@ -79,6 +79,7 @@ export class SafeJsonTransport implements JsonTransport {
           try {
             return await this.once<T>(url, options);
           } catch (error) {
+            if (error instanceof SourceError) error.attempts = attempt + 1;
             if (!(error instanceof SourceError) || !error.retryable || attempt === 2) throw error;
             await wait(1500 * 2 ** attempt, options.signal);
           }

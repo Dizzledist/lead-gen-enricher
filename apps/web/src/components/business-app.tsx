@@ -1808,9 +1808,10 @@ function Leads({
         cell: ({ getValue, row }) => (
           <div>
             <span className="category-tag">{String(getValue())}</span>
-            {row.original.sourceEvidence?.some((e) => e.categoryMatch?.reviewRequired) && (
-              <small className="category-review">Category needs review</small>
-            )}
+            {!row.original.categoryReviewed &&
+              row.original.sourceEvidence?.some((e) => e.categoryMatch?.reviewRequired) && (
+                <small className="category-review">Category needs review</small>
+              )}
           </div>
         ),
       },

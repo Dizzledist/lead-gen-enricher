@@ -5,7 +5,23 @@ import {
   type DiscoveryPage,
   type SourceRecord,
   type JsonTransport,
+  type Partition,
 } from './types';
+export function subdivideOsmPartition(partition: Partition) {
+  if (partition.id.split('~').length > 3) return [];
+  const [w, s, e, n] = partition.bbox;
+  if (e - w < 0.005 || n - s < 0.005) return [];
+  const x = (w + e) / 2,
+    y = (s + n) / 2;
+  return (
+    [
+      [w, s, x, y],
+      [x, s, e, y],
+      [w, y, x, n],
+      [x, y, e, n],
+    ] as Partition['bbox'][]
+  ).map((bbox, i) => ({ ...partition, id: partition.id + '~' + i, bbox }));
+}
 import {
   clean,
   normalizeState,
@@ -121,16 +137,20 @@ export class OsmDiscoveryAdapter implements PagedDiscoveryAdapter {
         'PUBLIC_INSTANCE_SCOPE',
         'Public Overpass is restricted to bounded local evaluations. Configure an approved managed/self-hosted endpoint for state or nationwide jobs.',
       );
-    const result = await this.http.json<{ elements?: OsmElement[]; remark?: string }>(
-      this.endpoint,
-      {
+    const result = await this.http
+      .json<{ elements?: OsmElement[]; remark?: string }>(this.endpoint, {
         method: 'POST',
         body: new URLSearchParams({ data: buildOverpassQuery(context) }).toString(),
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         signal: context.signal,
         maxBytes: 8 * 1024 * 1024,
-      },
-    );
+      })
+      .catch((error) => {
+        if (error instanceof SourceError && error.status) {
+          error.message = `OpenStreetMap endpoint returned HTTP ${error.status} after ${error.attempts ?? 1} attempt(s). This source partition is incomplete; successful sources are retained.`;
+        }
+        throw error;
+      });
     if (result.remark || !Array.isArray(result.elements))
       throw new SourceError(
         'OVERPASS_INCOMPLETE',

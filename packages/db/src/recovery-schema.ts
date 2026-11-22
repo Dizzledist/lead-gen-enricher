@@ -1,0 +1,63 @@
+import { pgTable, text, jsonb, integer, boolean, timestamp, primaryKey } from 'drizzle-orm/pg-core';
+export const websiteCandidates = pgTable('website_candidates', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id'),
+  locationId: text('location_id'),
+  url: text('url'),
+  origin: text('origin'),
+  sourceUrl: text('source_url'),
+  inputHash: text('input_hash'),
+  state: text('state'),
+  confidence: integer('confidence'),
+  signals: jsonb('signals'),
+  evidence: jsonb('evidence'),
+  accessReviewed: boolean('access_reviewed'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+});
+export const leadReviewItems = pgTable('lead_review_items', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id'),
+  locationId: text('location_id'),
+  kind: text('kind'),
+  state: text('state'),
+  revision: integer('revision'),
+  proposal: text('proposal'),
+  sourceUrl: text('source_url'),
+  relatedId: text('related_id'),
+  evidence: jsonb('evidence'),
+  dedupeKey: text('dedupe_key'),
+  note: text('note'),
+  decidedBy: text('decided_by'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }),
+  decidedAt: timestamp('decided_at', { withTimezone: true, mode: 'string' }),
+});
+export const leadCorrections = pgTable(
+  'lead_corrections',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    locationId: text('location_id').notNull(),
+    field: text('field').notNull(),
+    originalValue: text('original_value'),
+    value: text('value'),
+    revision: integer('revision'),
+    authority: text('authority'),
+    reviewId: text('review_id'),
+    sourceUrl: text('source_url'),
+    note: text('note'),
+    approvedBy: text('approved_by'),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.locationId, t.field] })],
+);
+export const providerPreparations = pgTable(
+  'provider_preparations',
+  {
+    workspaceId: text('workspace_id').notNull(),
+    provider: text('provider').notNull(),
+    config: jsonb('config'),
+    updatedBy: text('updated_by'),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
+  },
+  (t) => [primaryKey({ columns: [t.workspaceId, t.provider] })],
+);

@@ -4030,3 +4030,77 @@ pre {
   background: #fff4dc;
   color: #916313;
 }
+
+.contact-recovery {
+  margin: 18px 0;
+  padding: 24px;
+}
+.contact-recovery summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.contact-recovery p {
+  margin: 12px 0;
+  color: var(--muted-foreground);
+}
+.contact-recovery label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+.contact-recovery label:has(input[type='checkbox']) {
+  flex-direction: row;
+  align-items: flex-start;
+}
+.contact-recovery input:not([type='checkbox']),
+.contact-recovery select,
+.contact-recovery textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: white;
+}
+.contact-recovery textarea {
+  min-height: 70px;
+  resize: vertical;
+}
+.contact-recovery details {
+  margin: 18px 0;
+  padding: 15px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.lead-review-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.lead-review-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.lead-review-card a {
+  display: inline-block;
+  margin: 7px 10px 7px 0;
+  color: var(--primary);
+}
+.review-value {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .lead-review-grid {
+    grid-template-columns: 1fr;
+  }
+  .contact-recovery {
+    padding: 16px;
+  }
+  .contact-recovery .form-grid {
+    grid-template-columns: 1fr;
+  }
+}

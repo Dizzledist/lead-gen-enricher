@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Current status: unified discovery/contact research extends Phase 4. One Start Search hands canonical discoveries to existing enrichment workers, with persistent progress, evidence and backfill. See [phase status](PHASE_STATUS.md) and [live validation](LIVE_VALIDATION.md) for measured results and limits.
+Current status: contact recovery and public research extend the unified discovery/contact workflow. One Start Search hands canonical discoveries to existing enrichment workers, with persistent progress, evidence and backfill. See [phase status](PHASE_STATUS.md) and [live validation](LIVE_VALIDATION.md) for measured results and limits.
 
 ## Implemented foundation
 
@@ -13,7 +13,7 @@ The unified extension adds a persistent parent state machine, default discovery 
 ## Next: infrastructure and contact coverage
 
 1. Provision isolated PostgreSQL/PostGIS and Redis tests with constrained runtime roles. Validate forced RLS, competing workers, lock order, stale-token rejection, outbox replay, worker restarts and Redis outages. Portable mode is not distributed production proof.
-2. Add source-backed website correction and cross-domain move review, retaining access restrictions. Obtain and import a small permitted identity/licensing dataset. Distinguish registered agents/officers from owners/buyers.
+2. Website correction/review and the Colorado historical licensing API are implemented. Next obtain current permitted Nevada/North Carolina identity/license data, review ambiguous corporate/location evidence and evaluate separately authorized live search. Preserve distinct locations and registered-agent/officer roles.
 3. Improve cursor pagination, exact full-selection counts, dataset matching beyond the 500-row source window, large target scans and synthetic national throughput. Retain fixture provenance; no national live crawl is implied.
 4. Design a separately authorized search-provider activation with credentials, quoted cost, spend reservation/accounting, cancellation recovery and corroborating pages. Keep hard paid execution denial until that implementation is explicitly approved.
 5. Complete multiuser identity, deployment hardening, telemetry, backup/restore and retention before hosted production use.

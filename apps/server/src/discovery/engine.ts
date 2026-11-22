@@ -9,6 +9,7 @@ import {
   OvertureDiscoveryAdapter,
   latestOvertureRelease,
   SourceError,
+  subdivideOsmPartition,
   type Boundary,
   type Partition,
   type PagedDiscoveryAdapter,
@@ -241,7 +242,10 @@ export async function runRealDiscovery(
                   boundary,
                   partition: part.partition,
                   cursor: part.cursor,
-                  pageSize: Math.min(setting.pageSize, config.maxRecords ?? 1000),
+                  pageSize: Math.min(
+                    setting.pageSize,
+                    Math.max(1, (config.maxRecords ?? 1000) - Number(usage.count)),
+                  ),
                   release,
                   signal: activeSignal,
                 },
@@ -278,6 +282,31 @@ export async function runRealDiscovery(
             });
           } catch (error) {
             if (controller.signal.aborted) return false;
+            if (
+              sourceId === 'osm' &&
+              error instanceof SourceError &&
+              ['PARTITION_TOO_DENSE', 'RESULT_LIMIT'].includes(error.code)
+            ) {
+              const children = subdivideOsmPartition(part.partition);
+              if (children.length) {
+                await fence(async (tx) => {
+                  await tx.execute(
+                    sql`UPDATE discovery_partitions SET state='completed',requests=requests+1,error=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${part.id}`,
+                  );
+                  for (const child of children)
+                    await tx.execute(
+                      sql`INSERT INTO discovery_partitions(id,workspace_id,job_id,source_id,partition_key,boundary_id,partition) VALUES(${randomUUID()},${workspaceId},${jobId},${sourceId},${child.id},${part.boundary_id},${JSON.stringify(child)}::jsonb) ON CONFLICT DO NOTHING`,
+                    );
+                  await tx.execute(
+                    sql`UPDATE discovery_source_runs SET requests=requests+1,elapsed_ms=elapsed_ms+${Date.now() - started} WHERE workspace_id=${workspaceId} AND job_id=${jobId} AND source_id=${sourceId}`,
+                  );
+                  await tx.execute(
+                    sql`INSERT INTO audit_events(id,workspace_id,actor_id,action,entity_id,details) VALUES(${randomUUID()},${workspaceId},${agentId},'discovery.partition_subdivided',${jobId},${JSON.stringify({ sourceId, parent: part.partition.id, children: children.map((c) => c.id), reason: error.code })}::jsonb)`,
+                  );
+                });
+                continue;
+              }
+            }
             const message = error instanceof Error ? error.message : 'Source page failed.';
             await fence(async (tx) => {
               await tx.execute(

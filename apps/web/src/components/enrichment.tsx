@@ -1,5 +1,6 @@
 'use client';
 import { ResearchWorkflows } from './research-workflows';
+import { ContactRecovery } from './contact-recovery';
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -204,6 +205,7 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
         selectedIds={selected}
         searchId={filters.searchId}
       />
+      <ContactRecovery workspaceId={workspaceId} leads={data?.leads ?? []} selectedIds={selected} />
       <div className="enrichment-stats">
         {[
           ['Total businesses', summary.businesses, Users],

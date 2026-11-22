@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { PipelineOptions } from './pipeline';
 export * from './pipeline';
+export * from './recovery';
 
 export const STATES = [
   ['AL', 'Alabama'],
@@ -339,6 +340,15 @@ export type Lead = {
   sourcesChecked: string[];
   createdAt: string;
   dataOrigin?: 'real' | 'mock' | 'imported' | 'manual';
+  categoryReviewed?: boolean;
+  corrections?: {
+    field: string;
+    originalValue: string | null;
+    value: string | null;
+    authority: string;
+    sourceUrl: string;
+    note: string;
+  }[];
   sourceEvidence?: {
     sourceId: string;
     externalId: string;

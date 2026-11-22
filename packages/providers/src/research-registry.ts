@@ -85,13 +85,18 @@ export const publicSourceRegistry = [
           ? ['legalName', 'tradeNames', 'entityId', 'address', 'officers', 'registered_agent']
           : ['legalName', 'tradeNames', 'license_id', 'address'],
       access: 'reviewed import',
-      apiAvailable: null,
-      downloadAvailable: null,
+      apiAvailable: state === 'CO' && category === 'tobacco_vape_licensing' ? true : null,
+      downloadAvailable: state === 'CO' && category === 'tobacco_vape_licensing' ? true : null,
       enabled: false,
       restrictions:
-        'State-specific access and field availability unverified; import only data you are permitted to use.',
+        state === 'CO' && category === 'tobacco_vape_licensing'
+          ? 'Reviewed Public Domain portal API; bounded import. License currency, business owners and contacts are not inferred.'
+          : 'State-specific access and field availability unverified; import only data you are permitted to use.',
       updateFrequency: 'Unverified',
-      sourceUrl: null as string | null,
+      sourceUrl:
+        state === 'CO' && category === 'tobacco_vape_licensing'
+          ? 'https://data.colorado.gov/Business/Tobacco-Licenses/ejz2-rwds'
+          : (null as string | null),
     })),
   ),
   {

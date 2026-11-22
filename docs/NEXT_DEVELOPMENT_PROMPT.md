@@ -1,3 +1,9 @@
+# Next phase after contact recovery
+
+Read CONTACT_RECOVERY.md, PHASE_STATUS.md and DECISIONS.md first. Website correction/review and a historical Colorado API importer are now implemented. Prior prompts below are preserved history, not current missing-feature claims.
+
+Prioritize real PostgreSQL/PostGIS/Redis verification with restricted runtime roles; current permitted Nevada/North Carolina identity/license data; and a separately authorized search transport with transactional spend reservation/accounting before any paid request. Re-run a small measured Vegas/Charlotte pilot and compare unique new usable contacts, false matches and actual costs. Improve corporate/location evidence and the 500-row dataset matching window before wider coverage. Keep outreach and Cheddr/HITT outside scope.
+
 # Recommended next development prompt - infrastructure and contact coverage
 
 Continue from the unified lead-research feature branch. Read AGENTS.md, UNIFIED_RESEARCH_SPEC.md, PHASE4_SPEC.md, PHASE_STATUS.md, LIVE_VALIDATION.md, SOURCE_ACCESS_AUDIT.md, ARCHITECTURE.md, DATA_MODEL.md and PROVIDER_INTEGRATIONS.md. Inspect the actual code, preserve user changes and work on a new feature branch. Preserve the unified parent workflow and all working Phases 1-4 behavior and the no-outreach boundary.

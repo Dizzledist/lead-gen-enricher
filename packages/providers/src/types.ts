@@ -52,6 +52,8 @@ export interface PagedDiscoveryAdapter {
   discoverPage(context: DiscoveryContext): Promise<DiscoveryPage>;
 }
 export class SourceError extends Error {
+  targetUrl?: string;
+  attempts?: number;
   constructor(
     public code: string,
     message: string,
