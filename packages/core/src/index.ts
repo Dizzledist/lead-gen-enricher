@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { PipelineOptions } from './pipeline';
+export * from './pipeline';
 
 export const STATES = [
   ['AL', 'Alabama'],
@@ -90,6 +92,10 @@ export const SearchSchema = z
     sources: z.array(z.enum(['mock', 'smokeshops', 'overture', 'osm'])).min(1),
     options: z.record(z.string(), z.boolean()).default({}),
     mode: z.enum(['research', 'prepare_outreach']).default('research'),
+    workflowMode: z
+      .enum(['discovery_only', 'discovery_enrichment', 'outreach_preparation'])
+      .default('discovery_enrichment'),
+    enrichment: PipelineOptions.default(() => PipelineOptions.parse({})),
     budgetCents: z.number().int().min(0).max(100000).default(0),
     maxRequests: z.number().int().min(1).max(1000).optional(),
     maxRecords: z.number().int().min(1).max(10000).optional(),
@@ -120,6 +126,8 @@ export const DEFAULT_SEARCH: SearchConfig = {
   sources: ['mock'],
   options: Object.fromEntries(RESEARCH_OPTIONS.map(([key]) => [key, true])),
   mode: 'research',
+  workflowMode: 'discovery_only',
+  enrichment: PipelineOptions.parse({}),
   budgetCents: 0,
 };
 export type JobState = 'queued' | 'running' | 'paused' | 'completed' | 'cancelled' | 'failed';
@@ -350,6 +358,7 @@ export type AuditEvent = {
   createdAt: string;
 };
 export type Snapshot = {
+  pipelines?: import('./pipeline').PipelineJob[];
   workspaces: Workspace[];
   jobs: DiscoveryJob[];
   leads: Lead[];

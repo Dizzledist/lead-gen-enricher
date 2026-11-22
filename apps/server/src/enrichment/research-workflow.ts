@@ -43,6 +43,8 @@ export type StageContext = {
   beforeRequest: (host: string) => Promise<void>;
   search?: SearchApi;
   fixtures?: boolean;
+  requestedFields?: string[];
+  phoneChecks?: boolean;
 };
 export async function resolvedFields(
   tx: Executor,
@@ -89,9 +91,12 @@ export async function resolvedFields(
         p.identity_confidence >= settings.thresholds.buyer &&
         p.role_confidence >= settings.thresholds.buyer,
     ),
+    manager: people.some(
+      (p) => p.role === 'manager' && p.identity_confidence >= 75 && p.role_confidence >= 75,
+    ),
     owner_email: emails.some(
       (e) =>
-        ['owner', 'buyer'].includes(e.role) &&
+        ['owner', 'buyer', 'manager'].includes(e.role) &&
         e.association === 'person' &&
         Math.min(e.business_confidence, e.person_confidence, e.contact_confidence) >=
           settings.thresholds.owner_email,
@@ -115,7 +120,7 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
     const records = await scoped(db, workspaceId, (tx) =>
       rows<{ id: string; record: unknown; content_hash: string }>(
         tx,
-        sql`SELECT r.id,r.record,d.content_hash FROM research_dataset_records r JOIN research_datasets d ON d.id=r.dataset_id AND d.workspace_id=r.workspace_id WHERE r.workspace_id=${workspaceId} AND r.state=${location.state} AND d.provider=${provider} ORDER BY r.created_at DESC,r.id LIMIT 500`,
+        sql`SELECT r.id,r.record,d.content_hash FROM research_dataset_records r JOIN research_datasets d ON d.id=r.dataset_id AND d.workspace_id=r.workspace_id WHERE r.workspace_id=${workspaceId} AND r.state=${location.state} AND coalesce(r.record->>'isExample','false')=${location.is_example ? 'true' : 'false'} AND d.provider=${provider} ORDER BY r.created_at DESC,r.id LIMIT 500`,
       ),
     );
     const hash = digest({
@@ -165,7 +170,10 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
             phone: location.phone,
             address: location.address,
             missingFields: Object.entries(resolved)
-              .filter(([, v]) => v === false)
+              .filter(
+                ([k, v]) =>
+                  v === false && (!ctx.requestedFields || ctx.requestedFields.includes(k)),
+              )
               .map(([k]) => k),
             inputHash: hash,
             budgetCents: 0,
@@ -299,7 +307,7 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
       } else state = 'disabled';
       await scoped(db, workspaceId, async (tx) => {
         await ctx.active(tx);
-        const unique = await persistClaims(tx, workspaceId, location, claims);
+        const unique = await persistClaims(tx, workspaceId, location, claims, ctx.phoneChecks);
         await tx.execute(
           sql`INSERT INTO research_attempts(id,workspace_id,location_id,provider,input_hash,status,result,useful_count) VALUES(${randomUUID()},${workspaceId},${location.id},${provider},${hash},${state},${JSON.stringify({ claims, reviewed })}::jsonb,${unique}) ON CONFLICT(workspace_id,location_id,provider,input_hash) DO UPDATE SET status=excluded.status,result=excluded.result,useful_count=research_attempts.useful_count+excluded.useful_count,attempted_at=now()`,
         );
@@ -328,17 +336,23 @@ export async function coverageFields(
   websiteState: string,
 ) {
   const resolution = await resolvedFields(tx, workspaceId, locationId, settings);
+  const [location] = await rows<{ website: string | null }>(
+    tx,
+    sql`SELECT website FROM store_locations WHERE workspace_id=${workspaceId} AND id=${locationId}`,
+  );
   const attempts = await rows<{ provider: string; state: string }>(
     tx,
     sql`SELECT provider,state FROM research_provider_runs WHERE workspace_id=${workspaceId} AND location_id=${locationId} ORDER BY started_at DESC LIMIT 200`,
   );
   const available = await rows<{ provider: string; count: number }>(
     tx,
-    sql`SELECT d.provider,count(*)::int AS count FROM research_dataset_records r JOIN research_datasets d ON d.id=r.dataset_id AND d.workspace_id=r.workspace_id WHERE r.workspace_id=${workspaceId} GROUP BY d.provider`,
+    sql`SELECT d.provider,count(*)::int AS count FROM research_dataset_records r JOIN research_datasets d ON d.id=r.dataset_id AND d.workspace_id=r.workspace_id WHERE r.workspace_id=${workspaceId} AND r.state=(SELECT state FROM store_locations WHERE workspace_id=${workspaceId} AND id=${locationId}) AND coalesce(r.record->>'isExample','false')=(SELECT is_example::text FROM store_locations WHERE workspace_id=${workspaceId} AND id=${locationId}) GROUP BY d.provider`,
   );
   const fields: Record<string, unknown> = {};
-  for (const field of ['business_email', 'owner', 'buyer', 'owner_email'] as const) {
-    const applicable = providerDefinitions.filter((p) => p.fields.includes(field));
+  for (const field of ['business_email', 'owner', 'manager', 'buyer', 'owner_email'] as const) {
+    const applicable = providerDefinitions.filter(
+      (p) => p.fields.includes(field) || (field === 'manager' && p.fields.includes('owner')),
+    );
     const attempted = applicable
       .filter((p) =>
         p.id === 'website'
@@ -358,8 +372,9 @@ export async function coverageFields(
     const unconfigured = applicable
       .filter(
         (p) =>
-          !['website', 'verification'].includes(p.id) &&
-          !available.some((a) => a.provider === p.id && a.count > 0),
+          (p.id === 'website' && !location?.website) ||
+          (!['website', 'verification'].includes(p.id) &&
+            !available.some((a) => a.provider === p.id && a.count > 0)),
       )
       .map((p) => p.id);
     const unavailable = applicable

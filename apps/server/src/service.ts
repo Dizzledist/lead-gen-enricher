@@ -24,6 +24,7 @@ import { getDiscoveryAdapter } from '@businessos/providers';
 import { sql, rows, scoped, schema, type Database, type Executor } from '@businessos/db';
 import { runRealDiscovery, discoveryRuntime, type DiscoveryRuntime } from './discovery/engine';
 import { assertSourcesEnabled, sourceSettings } from './discovery/sources';
+import { pipelineForDiscovery } from './pipeline/store';
 
 type JobRow = Record<string, unknown> & {
   id: string;
@@ -229,7 +230,11 @@ export class BusinessService {
           sql`SELECT * FROM audit_events WHERE workspace_id=${workspaceId} ORDER BY created_at DESC LIMIT 100`,
         )
       ).map((row) => camel<AuditEvent>(row));
-      return { workspaces, jobs, leads, events, runtimeMode: this.db.mode };
+      const pipelines = await rows<import('@businessos/core').PipelineJob>(
+        tx,
+        sql`SELECT id,discovery_job_id,name,kind,state,config,counts,stages,warnings,requests,cost_cents,error,created_at,updated_at FROM lead_research_jobs WHERE workspace_id=${workspaceId} ORDER BY created_at DESC LIMIT 200`,
+      );
+      return { workspaces, jobs, leads, events, pipelines, runtimeMode: this.db.mode };
     });
   }
   async preview(userId: string, workspaceId: string, input: unknown) {
@@ -334,7 +339,11 @@ export class BusinessService {
       await tx.execute(
         sql`INSERT INTO outbox_events(id,workspace_id,job_id) VALUES(${randomUUID()},${workspaceId},${id})`,
       );
-      await audit(tx, workspaceId, userId, 'job.created', id, { mode: 'mock', config });
+      await pipelineForDiscovery(tx, workspaceId, userId, id, config, agent.id);
+      await audit(tx, workspaceId, userId, 'job.created', id, {
+        mode: config.sources.includes('mock') ? 'mock' : 'public',
+        config,
+      });
       return camel<DiscoveryJob>(
         (
           await rows<JobRow>(
@@ -347,52 +356,11 @@ export class BusinessService {
   }
   async command(userId: string, workspaceId: string, id: string, action: string) {
     await this.authorize(userId, workspaceId, 'jobs:manage');
-    const target = (
-      { pause: 'paused', resume: 'queued', cancel: 'cancelled', retry: 'queued' } as const
-    )[action as 'pause' | 'resume' | 'cancel' | 'retry'];
-    if (!target) throw new AppError('INVALID_ACTION', 'Unknown job action.');
-    return scoped(this.db, workspaceId, async (tx) => {
-      const [job] = await rows<JobRow>(
-        tx,
-        sql`SELECT * FROM discovery_jobs WHERE id=${id} AND workspace_id=${workspaceId} FOR UPDATE`,
-      );
-      if (!job) throw new AppError('NOT_FOUND', 'Job not found.', 404);
-      const retryPartial =
-        action === 'retry' && job.state === 'completed' && job.coverage_partial === true;
-      if (
-        (action === 'resume' && job.state !== 'paused') ||
-        (action === 'retry' && job.state !== 'failed' && !retryPartial)
-      )
-        throw new AppError('INVALID_TRANSITION', `Cannot ${action} a ${job.state} job.`, 409);
-      if (!retryPartial) assertTransition(job.state, target);
-      await tx.execute(
-        sql`UPDATE discovery_jobs SET state=${target},lease_token=NULL,lease_until=NULL,error=NULL,attempts=CASE WHEN ${action}='retry' THEN 0 ELSE attempts END,updated_at=now() WHERE id=${id} AND workspace_id=${workspaceId}`,
-      );
-      if (action === 'retry' && !job.config.sources.includes('mock')) {
-        await tx.execute(
-          sql`UPDATE discovery_jobs SET checkpoint=0,progress=0 WHERE id=${id} AND workspace_id=${workspaceId}`,
-        );
-        await tx.execute(
-          sql`UPDATE discovery_partitions SET state='pending',error=NULL WHERE job_id=${id} AND workspace_id=${workspaceId} AND state='failed'`,
-        );
-      }
-      await tx.execute(
-        sql`UPDATE workflow_executions SET state=${target},updated_at=now() WHERE id=${job.execution_id} AND workspace_id=${workspaceId}`,
-      );
-      await tx.execute(
-        sql`UPDATE tasks SET state=${target},updated_at=now() WHERE id=${id} AND workspace_id=${workspaceId}`,
-      );
-      await tx.execute(
-        sql`UPDATE agent_runs SET state='interrupted',finished_at=now() WHERE execution_id=${job.execution_id} AND workspace_id=${workspaceId} AND state='running'`,
-      );
-      if (target === 'queued')
-        await tx.execute(
-          sql`INSERT INTO outbox_events(id,workspace_id,job_id) VALUES(${randomUUID()},${workspaceId},${id})`,
-        );
-      await audit(tx, workspaceId, userId, `job.${action}`, id, { from: job.state, to: target });
-      return { id, state: target };
-    });
+    return scoped(this.db, workspaceId, (tx) =>
+      commandDiscoveryJob(tx, userId, workspaceId, id, action),
+    );
   }
+
   async results(userId: string, workspaceId: string, jobId?: string) {
     await this.authorize(userId, workspaceId);
     return scoped(this.db, workspaceId, async (tx) => {
@@ -596,7 +564,19 @@ export async function runDiscoveryJob(
           claim.agentId,
           complete ? 'job.completed' : 'job.step_completed',
           id,
-          { step: WORKFLOW_STEPS[step], isExample: isMock },
+          {
+            step: isMock
+              ? WORKFLOW_STEPS[step]
+              : [
+                  'Discover businesses',
+                  'Normalize and deduplicate',
+                  'Save published source contacts',
+                  'Record listing verification limits',
+                  'Score discovered locations',
+                  'Prepare discovery results',
+                ][step],
+            isExample: isMock,
+          },
         );
         if (complete) {
           await tx.execute(
@@ -679,4 +659,56 @@ export async function pendingJobs(db: Database) {
       pending.push(...jobs.map((j) => ({ ...j, workspaceId: workspace.id })));
     });
   return pending;
+}
+
+export async function commandDiscoveryJob(
+  tx: Executor,
+  userId: string,
+  workspaceId: string,
+  id: string,
+  action: string,
+) {
+  const target = (
+    { pause: 'paused', resume: 'queued', cancel: 'cancelled', retry: 'queued' } as const
+  )[action as 'pause' | 'resume' | 'cancel' | 'retry'];
+  if (!target) throw new AppError('INVALID_ACTION', 'Unknown job action.');
+  const [job] = await rows<JobRow>(
+    tx,
+    sql`SELECT * FROM discovery_jobs WHERE id=${id} AND workspace_id=${workspaceId} FOR UPDATE`,
+  );
+  if (!job) throw new AppError('NOT_FOUND', 'Job not found.', 404);
+  const retryPartial =
+    action === 'retry' && job.state === 'completed' && job.coverage_partial === true;
+  if (
+    (action === 'resume' && job.state !== 'paused') ||
+    (action === 'retry' && job.state !== 'failed' && !retryPartial)
+  )
+    throw new AppError('INVALID_TRANSITION', `Cannot ${action} a ${job.state} job.`, 409);
+  if (!retryPartial) assertTransition(job.state, target);
+  await tx.execute(
+    sql`UPDATE discovery_jobs SET state=${target},lease_token=NULL,lease_until=NULL,error=NULL,attempts=CASE WHEN ${action}='retry' THEN 0 ELSE attempts END,updated_at=now() WHERE id=${id} AND workspace_id=${workspaceId}`,
+  );
+  if (action === 'retry' && !job.config.sources.includes('mock')) {
+    await tx.execute(
+      sql`UPDATE discovery_jobs SET checkpoint=0,progress=0 WHERE id=${id} AND workspace_id=${workspaceId}`,
+    );
+    await tx.execute(
+      sql`UPDATE discovery_partitions SET state='pending',error=NULL WHERE job_id=${id} AND workspace_id=${workspaceId} AND state='failed'`,
+    );
+  }
+  await tx.execute(
+    sql`UPDATE workflow_executions SET state=${target},updated_at=now() WHERE id=${job.execution_id} AND workspace_id=${workspaceId}`,
+  );
+  await tx.execute(
+    sql`UPDATE tasks SET state=${target},updated_at=now() WHERE id=${id} AND workspace_id=${workspaceId}`,
+  );
+  await tx.execute(
+    sql`UPDATE agent_runs SET state='interrupted',finished_at=now() WHERE execution_id=${job.execution_id} AND workspace_id=${workspaceId} AND state='running'`,
+  );
+  if (target === 'queued')
+    await tx.execute(
+      sql`INSERT INTO outbox_events(id,workspace_id,job_id) VALUES(${randomUUID()},${workspaceId},${id})`,
+    );
+  await audit(tx, workspaceId, userId, `job.${action}`, id, { from: job.state, to: target });
+  return { id, state: target };
 }

@@ -15,6 +15,7 @@ import { EnrichmentService } from './enrichment/service';
 import { CoverageService } from './enrichment/coverage-service';
 import { pendingEnrichment, runEnrichmentBatch } from './enrichment/engine';
 import { fixtureEnrichmentRuntime } from './enrichment/test-fixtures';
+import { PipelineService, reconcilePipelines } from './pipeline/service';
 const config = runtimeConfig();
 if (process.env.BUSINESSOS_TEST_FIXTURES === 'true' && process.env.NODE_ENV === 'production')
   throw new Error('Automated test fixtures cannot be enabled in production.');
@@ -26,31 +27,46 @@ const fixtureRuntime =
 const service = new BusinessService(db, fixtureRuntime);
 const enrichment = new EnrichmentService(db);
 const coverage = new CoverageService(db);
+const pipelines = new PipelineService(db);
 const enrichmentFixtures =
   process.env.BUSINESSOS_TEST_FIXTURES === 'true' ? fixtureEnrichmentRuntime() : undefined;
 const queue = db.mode === 'postgres' ? createQueue() : undefined;
 let stopping = false,
-  busy = false;
+  busy = false,
+  coordinating = false;
+function runtimeError(error: unknown) {
+  console.error(
+    JSON.stringify({
+      event: 'runtime.error',
+      message: error instanceof Error ? error.message : 'Unknown error',
+    }),
+  );
+}
 const tick = async () => {
-  if (stopping || busy) return;
-  busy = true;
+  if (stopping || coordinating) return;
+  coordinating = true;
   try {
+    await reconcilePipelines(db);
     if (queue) await dispatchOutbox(db, queue);
-    else {
-      for (const job of (await pendingJobs(db)).slice(0, 1))
-        await runDiscoveryJob(db, job.workspaceId, job.id, undefined, fixtureRuntime);
-      for (const job of (await pendingEnrichment(db)).slice(0, 1))
-        await runEnrichmentBatch(db, job.workspaceId, job.id, enrichmentFixtures);
+    else if (!busy) {
+      busy = true;
+      void (async () => {
+        for (const job of (await pendingJobs(db)).slice(0, 1))
+          await runDiscoveryJob(db, job.workspaceId, job.id, undefined, fixtureRuntime);
+        await reconcilePipelines(db);
+        for (const job of (await pendingEnrichment(db)).slice(0, 1))
+          await runEnrichmentBatch(db, job.workspaceId, job.id, enrichmentFixtures);
+        await reconcilePipelines(db);
+      })()
+        .catch(runtimeError)
+        .finally(() => {
+          busy = false;
+        });
     }
   } catch (error) {
-    console.error(
-      JSON.stringify({
-        event: 'runtime.error',
-        message: error instanceof Error ? error.message : 'Unknown error',
-      }),
-    );
+    runtimeError(error);
   } finally {
-    busy = false;
+    coordinating = false;
   }
 };
 const timer = setInterval(() => {
@@ -95,11 +111,26 @@ const server = createServer(async (req, res) => {
       result = { sources: sourceCatalog, agents };
     else {
       const match = url.pathname.match(
-        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review|research-settings|research-import|research-report|research-identity-review)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
+        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review|research-settings|research-import|research-report|research-identity-review|research-workflows|research-workflow-detail|research-dashboard)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
       );
       if (!match) throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
       const [, workspaceId, resource, jobId, action] = match;
-      if (resource === 'research-settings' && req.method === 'GET')
+      if (resource === 'research-dashboard' && req.method === 'GET')
+        result = await pipelines.dashboard(userId, workspaceId);
+      else if (resource === 'research-workflows' && req.method === 'GET')
+        result = await pipelines.list(userId, workspaceId);
+      else if (resource === 'research-workflow-detail' && req.method === 'GET')
+        result = await pipelines.detail(userId, workspaceId, url.searchParams.get('jobId') ?? '');
+      else if (resource === 'research-workflows' && req.method === 'POST' && action)
+        result = await pipelines.command(userId, workspaceId, jobId, action);
+      else if (resource === 'research-workflows' && req.method === 'POST')
+        result = await pipelines.createBackfill(
+          userId,
+          workspaceId,
+          await body(req),
+          String(req.headers['idempotency-key'] ?? ''),
+        );
+      else if (resource === 'research-settings' && req.method === 'GET')
         result = await coverage.settings(userId, workspaceId);
       else if (resource === 'research-settings' && req.method === 'POST')
         result = await coverage.configure(userId, workspaceId, await body(req));
@@ -224,7 +255,7 @@ const server = createServer(async (req, res) => {
       else if (req.method === 'POST' && resource === 'preview')
         result = await service.preview(userId, workspaceId, await body(req));
       else if (req.method === 'POST' && resource === 'jobs' && action)
-        result = await service.command(userId, workspaceId, jobId, action);
+        result = await pipelines.commandByDiscovery(userId, workspaceId, jobId, action);
       else if (req.method === 'POST' && resource === 'jobs' && !jobId) {
         result = await service.createJob(
           userId,
@@ -319,7 +350,7 @@ async function shutdown() {
   stopping = true;
   clearInterval(timer);
   server.close();
-  while (busy) await new Promise((resolve) => setTimeout(resolve, 100));
+  while (busy || coordinating) await new Promise((resolve) => setTimeout(resolve, 100));
   await queue?.close();
   await db.close();
   process.exit(0);

@@ -1,6 +1,6 @@
-# Recommended next development prompt - Phase 5 infrastructure and evidence review
+# Recommended next development prompt - infrastructure and contact coverage
 
-Continue from the committed Phase 4 feature branch. Read AGENTS.md, PHASE4_SPEC.md, PHASE_STATUS.md, LIVE_VALIDATION.md, SOURCE_ACCESS_AUDIT.md, ARCHITECTURE.md, DATA_MODEL.md and PROVIDER_INTEGRATIONS.md. Inspect the actual code, preserve user changes and work on a new feature branch. Preserve all working Phases 1-4 behavior and the no-outreach boundary.
+Continue from the unified lead-research feature branch. Read AGENTS.md, UNIFIED_RESEARCH_SPEC.md, PHASE4_SPEC.md, PHASE_STATUS.md, LIVE_VALIDATION.md, SOURCE_ACCESS_AUDIT.md, ARCHITECTURE.md, DATA_MODEL.md and PROVIDER_INTEGRATIONS.md. Inspect the actual code, preserve user changes and work on a new feature branch. Preserve the unified parent workflow and all working Phases 1-4 behavior and the no-outreach boundary.
 
 1. Provision PostgreSQL/PostGIS and Redis in an isolated test environment. Execute additive migrations, non-superuser forced-RLS checks, competing workers, location/host locks, stale-token rejection, transactional outbox replay, worker restarts, Redis loss and queue retries. Report executed evidence separately from portable tests; do not use destructive migrations.
 2. Add a scoped human review workflow for cross-domain canonical website moves and conflicting corporate/location contacts. Require reviewed access terms for any newly allowed domain. Never follow a blocked move, challenge, robots denial or login simply because a reviewer wants better coverage.

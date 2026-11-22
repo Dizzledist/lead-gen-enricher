@@ -119,3 +119,14 @@ Migrations `0009_research_coverage.sql` and `0010_contact_contribution_identity.
 `enrichment_profiles.fields` stores rich field-level coverage states and source lists. Batch/job state uses the existing workflow state machine, so partial source coverage never implies all fields were resolved. Request reservations, source checkpoints, contact writes and attribution remain fenced under the active job/location lease. Database constraints retain zero monetary cost and paid adapters remain inaccessible. Actual external RLS/distributed concurrency still requires provisioned infrastructure verification.
 
 CBD matching adds no tables or migrations. Source-observation `evidence.categoryMatch` records requested category, matching basis (`source_category` or `business_name`), matched published values and a review-required flag. The API exposes the latest tenant-scoped observation through each lead's source evidence, including CSV source-evidence export. This is category evidence, not product inventory or owner/contact verification. Existing canonical categories remain intact when another discovery job matches the same source ID.
+
+## Unified pipeline additions
+
+Additive migration `0011_unified_lead_research.sql` adds two tables and the per-location `enrichment_jobs.stage` checkpoint. Fresh migration/seed/replay now validates **61 common tables**. Migrations 0001-0010 are unchanged. SQL remains authoritative; `pipeline-schema.ts` and enrichment mappings cover implemented entities.
+
+Migration 0011 was applied with CRLF line endings. Its path has a specific `-text` Git attribute to preserve those exact bytes and its recorded checksum across checkouts. Do not normalize or edit the applied migration; future changes require a new migration.
+
+- `lead_research_jobs`: tenant/execution/discovery links, trusted initiating actor, discovery/backfill kind, state, request/settings snapshot, idempotency key, planned flag, counts, stage progress, warnings, request accounting, zero provider cost and timestamps. Discovery-parent uniqueness prevents duplicate handoff roots.
+- `lead_research_targets`: composite workspace/parent/location key, input fingerprint, optional enrichment-job/batch links, reuse flag and pending/linked/skipped-budget state. Recent workspace/location/fingerprint lookup supports durable work reuse. Evidence stays in existing contact, page, observation and research tables.
+
+Both tables force RLS and use composite tenant foreign keys. Service queries also require workspace predicates and transaction-local RLS context. Membership and permission checks guard creation, reads and commands; coordination rechecks the initiating actor. Parent locks and child links recover after API restart without duplicate batches. Portable persistence/race tests pass; external non-superuser RLS and distributed lock/queue recovery remain unexecuted.

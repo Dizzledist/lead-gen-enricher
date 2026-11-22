@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { ProviderId, ResearchSettings, FailureCategory } from './research-coverage';
+import { ResearchGoals } from './pipeline';
 export const EnrichmentRequest = z.object({
   locationIds: z.array(z.string().min(1)).max(500).optional(),
   searchId: z.string().optional(),
@@ -13,6 +14,13 @@ export const EnrichmentRequest = z.object({
   providers: z.array(ProviderId).max(15).default(['website', 'verification']),
   researchSettings: ResearchSettings.optional(),
   fullResearch: z.boolean().default(false),
+  sourceSelection: z.array(ProviderId).max(15).optional(),
+  requestedFields: z
+    .array(ResearchGoals)
+    .min(1)
+    .max(5)
+    .default(['business_email', 'owner', 'manager', 'buyer', 'owner_email']),
+  phoneChecks: z.boolean().default(true),
 });
 export type EnrichmentConfig = z.infer<typeof EnrichmentRequest>;
 export const ResearchClaim = z.object({
@@ -111,6 +119,7 @@ export type EnrichmentLead = {
   classification: string;
 };
 export type EnrichmentBatch = {
+  parent_id?: string | null;
   id: string;
   state: string;
   mode: string;

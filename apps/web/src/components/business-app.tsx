@@ -1,4 +1,5 @@
 'use client';
+import { ResearchOptions, ResearchWorkflows, PipelineDashboard } from './research-workflows';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -69,7 +70,6 @@ import {
   DEFAULT_SEARCH,
   STATES,
   CATEGORIES,
-  RESEARCH_OPTIONS,
   WORKFLOW_STEPS,
   SearchSchema,
   geographyLabel,
@@ -553,7 +553,7 @@ function App() {
           <div className="demo-banner">
             <span className="demo-tag">SANDBOX</span>
             <span>
-              Phase 4 public discovery and research coverage. Real listings and examples are labeled
+              Unified public discovery and contact research. Real listings and examples are labeled
               separately. Live outreach is disabled.
             </span>
             <LockKeyhole size={14} />
@@ -617,7 +617,7 @@ function App() {
               BusinessOS <b>·</b> A clearer view of your business.
             </span>
             <span>
-              <ShieldCheck size={13} /> Workspace-scoped data <b>·</b> v0.4.0
+              <ShieldCheck size={13} /> Workspace-scoped data <b>·</b> v0.5.0
             </span>
           </footer>
         </main>
@@ -673,6 +673,7 @@ function Overview({
           </Link>
         </Button>
       </SectionTitle>
+      {data.pipelines && <PipelineDashboard workspaceId={workspaceId} />}
       <div className="metrics-grid">
         <Metric
           label={business ? 'Prospective locations' : 'Business workspaces'}
@@ -1027,7 +1028,11 @@ function LeadEngine({
   refresh: () => Promise<void>;
   notify: (message: string) => void;
 }) {
-  const [config, setConfig] = useState<SearchConfig>({ ...DEFAULT_SEARCH, sources: ['overture'] }),
+  const [config, setConfig] = useState<SearchConfig>({
+      ...DEFAULT_SEARCH,
+      sources: ['overture'],
+      workflowMode: 'discovery_enrichment',
+    }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [preview, setPreview] = useState(''),
@@ -1054,7 +1059,11 @@ function LeadEngine({
           body: JSON.stringify(config),
         });
         setJobId(job.id);
-        notify('Discovery job created. Your workflow continues when you close this tab.');
+        notify(
+          config.workflowMode === 'discovery_enrichment'
+            ? 'Unified research workflow created. Enrichment starts automatically after discovery.'
+            : 'Discovery job created. Your workflow continues in the background.',
+        );
         await refresh();
       } else {
         const result = await api<{ message: string }>(`/workspaces/${workspaceId}/preview`, {
@@ -1368,74 +1377,52 @@ function LeadEngine({
                   <p>Set your research preferences for this workflow.</p>
                 </div>
               </div>
-              <div className="research-options">
-                {RESEARCH_OPTIONS.map(([key, label]) => (
-                  <label key={key}>
-                    <input
-                      type="checkbox"
-                      checked={
-                        [
-                          'owner',
-                          'generalManager',
-                          'purchasingManager',
-                          'enrich',
-                          'verifyEmail',
-                          'classifyPhone',
-                          'excludeCustomers',
-                        ].includes(key)
-                          ? false
-                          : (config.options[key] ?? false)
-                      }
-                      disabled={[
-                        'owner',
-                        'generalManager',
-                        'purchasingManager',
-                        'enrich',
-                        'verifyEmail',
-                        'classifyPhone',
-                        'excludeCustomers',
-                      ].includes(key)}
-                      onChange={(e) =>
-                        update('options', { ...config.options, [key]: e.target.checked })
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-              <div className="inline-note">
-                <CircleHelp size={16} />
-                Only published listing fields are collected. Owner research, contact verification,
-                and outreach remain disabled.
-              </div>
-              <div className="execution-choices">
-                <label className={cn(config.mode === 'research' && 'checked')}>
+              <label>
+                Workflow mode
+                <select
+                  aria-label="Workflow mode"
+                  value={config.workflowMode}
+                  onChange={(e) =>
+                    setConfig((c) => ({
+                      ...c,
+                      workflowMode: e.target.value as SearchConfig['workflowMode'],
+                      mode: 'research',
+                    }))
+                  }
+                >
+                  <option value="discovery_only">Discovery only</option>
+                  <option value="discovery_enrichment">Discovery + Full Enrichment</option>
+                  <option value="outreach_preparation" disabled>
+                    Discovery + Enrichment + Outreach Preparation (not implemented)
+                  </option>
+                </select>
+              </label>
+              {config.sources.includes('mock') && (
+                <label>
                   <input
-                    type="radio"
-                    name="mode"
-                    value="research"
-                    checked={config.mode === 'research'}
-                    onChange={() => update('mode', 'research')}
+                    type="checkbox"
+                    checked={config.enrichment.includeExamples}
+                    onChange={(e) =>
+                      update('enrichment', {
+                        ...config.enrichment,
+                        includeExamples: e.target.checked,
+                      })
+                    }
                   />
-                  <div>
-                    <strong>Research only</strong>
-                    <small>Discover, deduplicate, and score source-backed business listings.</small>
-                  </div>
+                  Research EXAMPLE results only (simulation)
                 </label>
-                <label className={cn(config.mode === 'prepare_outreach' && 'checked')}>
-                  <input
-                    type="radio"
-                    name="mode"
-                    value="prepare_outreach"
-                    checked={config.mode === 'prepare_outreach'}
-                    onChange={() => update('mode', 'prepare_outreach')}
-                  />
-                  <div>
-                    <strong>Research & prepare outreach</strong>
-                    <small>Create a simulated review request. No messages are sent.</small>
-                  </div>
-                </label>
-              </div>
+              )}
+              <ResearchOptions
+                workspaceId={workspaceId}
+                value={config.enrichment}
+                onChange={(value) => update('enrichment', value)}
+                disabled={config.workflowMode === 'discovery_only'}
+              />
+              <p className="inline-note">
+                Discovery only saves published listing fields. Full Enrichment automatically starts
+                permitted contact research. Saved customer status controls exclusion. Outreach
+                preparation and paid calls remain disabled.
+              </p>
             </section>
             {error && (
               <div className="error-banner" role="alert">
@@ -1518,12 +1505,33 @@ function LeadEngine({
             </div>
             <div className="summary-line">
               <span>Execution mode</span>
-              <strong>{config.mode === 'research' ? 'Research' : 'Prepare for review'}</strong>
+              <strong>
+                {config.workflowMode === 'discovery_enrichment'
+                  ? 'Discovery + Full Enrichment'
+                  : 'Discovery only'}
+              </strong>
             </div>
             <div className="form-divider" />
             <h3>What happens next</h3>
             <div className="summary-steps">
-              {WORKFLOW_STEPS.map((step, i) => (
+              {(config.workflowMode === 'discovery_enrichment'
+                ? [
+                    'Discover businesses',
+                    'Normalize and deduplicate',
+                    'Queue eligible contact research',
+                    'Research configured public sources',
+                    'Run available verification checks',
+                    'Report contacts and outstanding gaps',
+                  ]
+                : [
+                    'Discover businesses',
+                    'Normalize and deduplicate',
+                    'Save published source contacts',
+                    'Record verification limitations',
+                    'Score discovered locations',
+                    'Prepare discovery results',
+                  ]
+              ).map((step, i) => (
                 <div key={step}>
                   <span>
                     {i === 0 ? (
@@ -1543,6 +1551,11 @@ function LeadEngine({
               <p>Your search is persistent. Close this tab without losing progress.</p>
             </div>
           </div>
+          <ResearchWorkflows
+            workspaceId={workspaceId}
+            jobs={(data.pipelines ?? []).filter((p) => p.discovery_job_id === job?.id)}
+            refresh={refresh}
+          />
           {job && (
             <JobProgress job={job} workspaceId={workspaceId} refresh={refresh} notify={notify} />
           )}
@@ -1592,7 +1605,7 @@ function JobProgress({
   return (
     <div className="panel job-progress">
       <div className="panel-heading">
-        <h3>Current workflow</h3>
+        <h3>Discovery workflow</h3>
         <Status
           value={
             job.state === 'completed' && job.coveragePartial ? 'partially_completed' : job.state
@@ -1618,7 +1631,17 @@ function JobProgress({
         <div style={{ width: job.progress + '%' }} />
       </div>
       <ol className="job-steps">
-        {WORKFLOW_STEPS.map((step, i) => (
+        {(job.config.sources.includes('mock')
+          ? WORKFLOW_STEPS
+          : [
+              'Discover businesses',
+              'Normalize and deduplicate',
+              'Save published source contacts',
+              'Record listing verification limits',
+              'Score discovered locations',
+              'Prepare discovery results',
+            ]
+        ).map((step, i) => (
           <li
             key={step}
             className={cn(
@@ -1736,6 +1759,25 @@ function Leads({
   const columns = useMemo<ColumnDef<Lead>[]>(
     () => [
       {
+        id: 'selection',
+        header: ({ table }) => (
+          <input
+            type="checkbox"
+            aria-label="Select all matching leads for enrichment"
+            checked={table.getIsAllRowsSelected()}
+            onChange={table.getToggleAllRowsSelectedHandler()}
+          />
+        ),
+        cell: ({ row }) => (
+          <input
+            type="checkbox"
+            aria-label={'Select ' + row.original.name + ' for enrichment'}
+            checked={row.getIsSelected()}
+            onChange={row.getToggleSelectedHandler()}
+          />
+        ),
+      },
+      {
         accessorKey: 'name',
         header: 'Business',
         cell: ({ row }) => (
@@ -1843,6 +1885,7 @@ function Leads({
   const table = useReactTable({
     data: filtered,
     columns,
+    getRowId: (lead) => lead.id,
     state: { globalFilter: query, sorting },
     onGlobalFilterChange: setQuery,
     onSortingChange: setSorting,
@@ -1884,6 +1927,14 @@ function Leads({
         (selectedJob.coveragePartial || !selectedJob.recordsFound) && (
           <JobSourceStats job={selectedJob} />
         )}
+      <ResearchWorkflows
+        workspaceId={workspaceId}
+        jobs={(data.pipelines ?? []).filter((p) => p.kind === 'backfill').slice(0, 3)}
+        refresh={refresh}
+        showBackfill
+        selectedIds={table.getSelectedRowModel().rows.map((r) => r.original.id)}
+        searchId={jobId}
+      />
       <div className="metrics-grid compact-metrics">
         <Metric
           label="Business locations"
@@ -1904,7 +1955,7 @@ function Leads({
           label="Verified decision-makers"
           value={0}
           icon={Users}
-          detail="Research integrations planned"
+          detail="Identity and role evidence required"
           tone="purple"
         />
         <Metric
@@ -2166,7 +2217,11 @@ function Jobs({
   tasks: boolean;
 }) {
   const [state, setState] = useState('all');
-  const jobs = data.jobs.filter((j) => state === 'all' || j.state === state);
+  const jobs = data.jobs.filter(
+    (j) =>
+      !(data.pipelines ?? []).some((p) => p.discovery_job_id === j.id) &&
+      (state === 'all' || j.state === state),
+  );
   return (
     <>
       <SectionTitle
@@ -2185,6 +2240,7 @@ function Jobs({
           </Link>
         </Button>
       </SectionTitle>
+      <ResearchWorkflows workspaceId={workspaceId} jobs={data.pipelines ?? []} refresh={refresh} />
       <div className="tabs">
         {['all', 'running', 'queued', 'paused', 'completed', 'failed', 'cancelled'].map((s) => (
           <button key={s} className={state === s ? 'active' : ''} onClick={() => setState(s)}>
@@ -2240,7 +2296,7 @@ function Agents({ catalog, data }: { catalog: Catalog; data: Snapshot }) {
           label="Registered discovery tools"
           value={3}
           icon={Plug}
-          detail="Mock discovery adapter only"
+          detail="Mock, Overture and OSM discovery tools"
           tone="blue"
         />
         <Metric

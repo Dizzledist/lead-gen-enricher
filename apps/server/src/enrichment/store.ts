@@ -22,6 +22,7 @@ export async function persistClaims(
   workspaceId: string,
   location: { id: string; company_id: string },
   claims: ResearchClaim[],
+  phoneChecks = true,
 ) {
   let useful = 0;
   for (const raw of claims) {
@@ -84,7 +85,7 @@ export async function persistClaims(
     if (claim.kind === 'phone') {
       const check = verifyPhone(claim.value);
       await tx.execute(
-        sql`INSERT INTO contact_phones(id,workspace_id,contact_id,number,classification,verification_status,source_url) VALUES(${randomUUID()},${workspaceId},${contact.id},${check.normalized ?? claim.value},'unknown',${check.valid ? 'numbering_plan_valid' : 'invalid'},${claim.sourceUrl}) ON CONFLICT(workspace_id,contact_id,number) DO NOTHING`,
+        sql`INSERT INTO contact_phones(id,workspace_id,contact_id,number,classification,verification_status,source_url) VALUES(${randomUUID()},${workspaceId},${contact.id},${check.normalized ?? claim.value},'unknown',${!phoneChecks ? 'unchecked' : check.valid ? 'numbering_plan_valid' : 'invalid'},${claim.sourceUrl}) ON CONFLICT(workspace_id,contact_id,number) DO NOTHING`,
       );
     }
   }

@@ -1,4 +1,4 @@
-> Current extension: [Phase 4 research coverage request](PHASE4_SPEC.md). Phases 1?3 behavior is preserved. See [phase status](PHASE_STATUS.md) for implementation and limits.
+> Current extension: [Unified lead discovery and enrichment](UNIFIED_RESEARCH_SPEC.md), following [Phase 4 research coverage](PHASE4_SPEC.md). Earlier behavior is preserved. See [phase status](PHASE_STATUS.md) for implementation and limits.
 
 # MASTER BUILD PROMPT #1
 

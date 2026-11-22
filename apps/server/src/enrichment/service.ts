@@ -9,6 +9,7 @@ import {
   type EnrichmentLead,
   type EnrichmentSnapshot,
   type EnrichmentBatch,
+  type EnrichmentConfig,
 } from '@businessos/core';
 import { researchProviders } from '@businessos/providers';
 import { rows, scoped, sql, type Database, type Executor } from '@businessos/db';
@@ -25,7 +26,10 @@ export class EnrichmentService {
     const config = EnrichmentRequest.parse(input);
     const saved = await storedResearchSettings(this.db, workspaceId);
     config.researchSettings = saved.settings;
-    if (config.fullResearch) config.providers = [...saved.settings.enabled];
+    if (config.fullResearch)
+      config.providers = saved.settings.enabled.filter(
+        (id) => !config.sourceSelection || config.sourceSelection.includes(id),
+      );
     if (config.providers.some((id) => PAID_RESEARCH.has(id)))
       throw new AppError(
         'PAID_EXECUTION_DISABLED',
@@ -36,128 +40,28 @@ export class EnrichmentService {
     config.maxRequests = Math.min(config.maxRequests, saved.settings.maxRequestsPerJob);
     if (!key || key.length > 150)
       throw new AppError('IDEMPOTENCY_REQUIRED', 'Provide an idempotency key.');
-    return scoped(this.db, workspaceId, async (tx) => {
-      const [workspace] = await rows<{ enabled_modules: string[] }>(
-        tx,
-        sql`SELECT enabled_modules FROM workspaces WHERE id=${workspaceId}`,
-      );
-      if (!workspace?.enabled_modules.includes('lead-engine'))
-        throw new AppError(
-          'MODULE_DISABLED',
-          'Contact research is not enabled for this workspace.',
-          422,
-        );
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId + ':enrichment-create'}))`,
-      );
-      const [existing] = await rows<{ id: string; config: unknown }>(
-        tx,
-        sql`SELECT id,config FROM enrichment_batches WHERE workspace_id=${workspaceId} AND idempotency_key=${key}`,
-      );
-      if (existing) {
-        if (canonicalJson(existing.config) !== canonicalJson(config))
-          throw new AppError(
-            'IDEMPOTENCY_CONFLICT',
-            'Key was used for a different enrichment request.',
-            409,
-          );
-        return { id: existing.id, state: 'queued' };
-      }
-      const locations = await rows<{ id: string; is_example: boolean }>(
-        tx,
-        sql`SELECT l.id,l.is_example FROM store_locations l LEFT JOIN research_profiles p ON p.location_id=l.id AND p.workspace_id=l.workspace_id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL AND (${!config.locationIds} OR l.id IN (SELECT jsonb_array_elements_text(${JSON.stringify(config.locationIds ?? [])}::jsonb))) AND (${!config.searchId} OR EXISTS(SELECT 1 FROM discovery_job_leads dl WHERE dl.workspace_id=${workspaceId} AND dl.location_id=l.id AND dl.job_id=${config.searchId ?? ''})) AND (${config.mode !== 'missing'} OR NOT EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND e.review_status<>'rejected')) AND (${config.mode !== 'retry'} OR p.status IN ('failed','partially_completed') OR EXISTS(SELECT 1 FROM enrichment_jobs j WHERE j.workspace_id=${workspaceId} AND j.location_id=l.id AND j.state='failed')) AND (${config.mode !== 'owners' || !!config.locationIds} OR NOT EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.role='owner' AND c.name IS NOT NULL AND c.review_status<>'rejected')) AND (${config.mode !== 'buyers' || !!config.locationIds} OR NOT EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.role='buyer' AND c.name IS NOT NULL AND c.review_status<>'rejected')) AND (${config.mode !== 'unresolved'} OR p.status IS NULL OR p.status NOT IN ('completed','research_complete')) ORDER BY l.created_at DESC LIMIT ${config.maxLeads}`,
-      );
-      if (!locations.length)
-        throw new AppError('NO_LEADS', 'No eligible leads match the selection.', 422);
-      if (config.mode === 'retry')
-        for (const location of locations)
-          await tx.execute(
-            sql`UPDATE research_attempts SET retry_after=now() WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND (status='limited' OR (status='failed' AND (provider<>'website' OR EXISTS(SELECT 1 FROM jsonb_array_elements(result->'pages') p WHERE p->>'retryEligible'='true'))))`,
-          );
-      if (
-        config.locationIds &&
-        config.mode !== 'missing' &&
-        config.mode !== 'retry' &&
-        new Set(config.locationIds).size !== locations.length
-      )
-        throw new AppError(
-          'LOCATION_UNAVAILABLE',
-          'Some selected locations are outside this workspace, merged, or exceed the job limit.',
-          422,
-        );
-      const batchId = randomUUID(),
-        executionId = randomUUID();
-      await tx.execute(
-        sql`INSERT INTO workflows(id,workspace_id,name,definition) VALUES(${workspaceId + '-enrichment-v1'},${workspaceId},'Contact enrichment v1','{"key":"contact-enrichment-v1"}'::jsonb) ON CONFLICT DO NOTHING`,
-      );
-      await tx.execute(
-        sql`INSERT INTO workflow_executions(id,workspace_id,workflow_id,state,input) VALUES(${executionId},${workspaceId},${workspaceId + '-enrichment-v1'},'queued',${JSON.stringify(config)}::jsonb)`,
-      );
-      await tx.execute(
-        sql`INSERT INTO enrichment_batches(id,workspace_id,execution_id,mode,config,idempotency_key,total) VALUES(${batchId},${workspaceId},${executionId},${config.mode},${JSON.stringify(config)}::jsonb,${key},${locations.length})`,
-      );
-      for (const loc of locations)
-        await tx.execute(
-          sql`INSERT INTO enrichment_jobs(id,workspace_id,location_id,batch_id,missing_fields) VALUES(${randomUUID()},${workspaceId},${loc.id},${batchId},'["business_email","owner","buyer","owner_email"]'::jsonb)`,
-        );
-      await tx.execute(
-        sql`INSERT INTO tasks(id,workspace_id,execution_id,assigned_agent_id,title,input) VALUES(${randomUUID()},${workspaceId},${executionId},'dizzle-enrichment',${'Contact research: ' + locations.length + ' locations'},${JSON.stringify({ batchId })}::jsonb)`,
-      );
-      await tx.execute(
-        sql`INSERT INTO enrichment_outbox(id,workspace_id,batch_id) VALUES(${randomUUID()},${workspaceId},${batchId})`,
-      );
-      await researchAudit(tx, workspaceId, userId, 'enrichment.created', batchId, {
-        config,
-        total: locations.length,
-      });
-      return { id: batchId, state: 'queued' };
-    });
+    return scoped(this.db, workspaceId, (tx) =>
+      createEnrichmentBatch(tx, userId, workspaceId, config, key),
+    );
   }
+
   async command(userId: string, workspaceId: string, id: string, action: string) {
     await this.business.authorize(userId, workspaceId, 'enrichment:manage');
     return scoped(this.db, workspaceId, async (tx) => {
-      const [batch] = await rows<{ state: string; execution_id: string }>(
+      const owned = await rows(
         tx,
-        sql`SELECT state,execution_id FROM enrichment_batches WHERE workspace_id=${workspaceId} AND id=${id} FOR UPDATE`,
+        sql`SELECT 1 FROM lead_research_targets WHERE workspace_id=${workspaceId} AND batch_id=${id} LIMIT 1`,
       );
-      if (!batch) throw new AppError('NOT_FOUND', 'Research job not found.', 404);
-      const allowed: Record<string, string[]> = {
-        pause: ['queued', 'running'],
-        resume: ['paused'],
-        cancel: ['queued', 'running', 'paused'],
-        retry: ['failed', 'partially_completed'],
-      };
-      if (!allowed[action]?.includes(batch.state))
-        throw new AppError('INVALID_TRANSITION', 'This job action is unavailable.', 409);
-      const target = action === 'pause' ? 'paused' : action === 'cancel' ? 'cancelled' : 'queued';
-      await tx.execute(
-        sql`UPDATE enrichment_batches SET state=${target},error=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id}`,
-      );
-      if (action === 'retry') {
-        await tx.execute(
-          sql`UPDATE enrichment_jobs SET state='queued',lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state IN ('failed','partially_completed')`,
+      if (owned.length)
+        throw new AppError(
+          'PARENT_MANAGED',
+          'Manage this batch from its unified research workflow.',
+          409,
         );
-        await tx.execute(
-          sql`UPDATE research_attempts SET retry_after=now() WHERE workspace_id=${workspaceId} AND location_id IN (SELECT location_id FROM enrichment_jobs WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state='queued') AND (status='limited' OR (status='failed' AND (provider<>'website' OR EXISTS(SELECT 1 FROM jsonb_array_elements(result->'pages') p WHERE p->>'retryEligible'='true'))))`,
-        );
-      } else
-        await tx.execute(
-          sql`UPDATE enrichment_jobs SET state=${target},lease_token=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state IN ('queued','running','paused')`,
-        );
-      await tx.execute(
-        sql`UPDATE workflow_executions SET state=${target},updated_at=now() WHERE workspace_id=${workspaceId} AND id=${batch.execution_id}`,
-      );
-      await tx.execute(
-        sql`UPDATE tasks SET state=${target},updated_at=now() WHERE workspace_id=${workspaceId} AND execution_id=${batch.execution_id}`,
-      );
-      if (target === 'queued')
-        await tx.execute(
-          sql`INSERT INTO enrichment_outbox(id,workspace_id,batch_id) VALUES(${randomUUID()},${workspaceId},${id})`,
-        );
-      await researchAudit(tx, workspaceId, userId, 'enrichment.' + action, id, {});
-      return { ok: true };
+      return commandEnrichmentBatch(tx, userId, workspaceId, id, action);
     });
   }
+
   async snapshot(
     userId: string,
     workspaceId: string,
@@ -202,7 +106,7 @@ export class EnrichmentService {
       );
       const jobs = await rows<EnrichmentBatch>(
         tx,
-        sql`SELECT b.id,b.state,b.mode,b.total,b.requests,b.cost_cents,b.error,b.created_at,(SELECT count(*)::int FROM enrichment_jobs j WHERE j.workspace_id=${workspaceId} AND j.batch_id=b.id AND j.state NOT IN ('queued','running','paused')) AS done FROM enrichment_batches b WHERE b.workspace_id=${workspaceId} ORDER BY b.created_at DESC LIMIT 100`,
+        sql`SELECT b.id,b.state,b.mode,b.total,b.requests,b.cost_cents,b.error,b.created_at,(SELECT t.parent_id FROM lead_research_targets t WHERE t.workspace_id=${workspaceId} AND t.batch_id=b.id ORDER BY t.created_at DESC LIMIT 1) AS parent_id,(SELECT count(*)::int FROM enrichment_jobs j WHERE j.workspace_id=${workspaceId} AND j.batch_id=b.id AND j.state NOT IN ('queued','running','paused')) AS done FROM enrichment_batches b WHERE b.workspace_id=${workspaceId} ORDER BY b.created_at DESC LIMIT 100`,
       );
       return {
         leads: all.map((l) => ({
@@ -223,7 +127,16 @@ export class EnrichmentService {
       tx,
       sql`SELECT count(*)::int AS businesses,count(*) FILTER(WHERE l.is_example)::int AS example_businesses,count(*) FILTER(WHERE (l.email IS NOT NULL AND NOT EXISTS(SELECT 1 FROM contact_emails x JOIN contacts c ON c.id=x.contact_id AND c.workspace_id=x.workspace_id WHERE x.workspace_id=${workspaceId} AND c.location_id=l.id AND x.email=l.email AND x.review_status='rejected')) OR EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND e.review_status<>'rejected' AND c.review_status<>'rejected'))::int AS with_email,count(*) FILTER(WHERE EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.role='owner' AND c.name IS NOT NULL AND c.review_status<>'rejected'))::int AS owners,count(*) FILTER(WHERE EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.role='buyer' AND c.name IS NOT NULL AND c.review_status<>'rejected'))::int AS buyers,count(*) FILTER(WHERE p.status='research_exhausted')::int AS exhausted,coalesce(sum(p.cost_cents),0)::int AS cost_cents FROM store_locations l LEFT JOIN research_profiles p ON p.workspace_id=l.workspace_id AND p.location_id=l.id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL`,
     );
-    return { ...r, missing_email: r.businesses - r.with_email, verified_owner_emails: 0 };
+    const [verified] = await rows<{ person: number; owner: number }>(
+      tx,
+      sql`SELECT count(DISTINCT c.location_id)::int AS person,count(DISTINCT c.location_id) FILTER(WHERE c.role='owner')::int AS owner FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.review_status<>'rejected' AND e.review_status<>'rejected' AND c.name IS NOT NULL AND c.identity_confidence>=85 AND e.person_confidence>=85 AND e.contact_confidence>=85 AND e.association='person' AND e.deliverability='deliverable'`,
+    );
+    return {
+      ...r,
+      missing_email: r.businesses - r.with_email,
+      verified_owner_emails: verified?.owner ?? 0,
+      verified_person_emails: verified?.person ?? 0,
+    };
   }
   async detail(userId: string, workspaceId: string, locationId: string) {
     await this.business.authorize(userId, workspaceId);
@@ -347,4 +260,145 @@ export class EnrichmentService {
       return { ok: true };
     });
   }
+}
+
+export async function createEnrichmentBatch(
+  tx: Executor,
+  userId: string,
+  workspaceId: string,
+  input: EnrichmentConfig,
+  key: string,
+) {
+  const config = EnrichmentRequest.parse(input);
+  if (config.providers.some((id) => PAID_RESEARCH.has(id)))
+    throw new AppError('PAID_EXECUTION_DISABLED', 'Paid execution remains disabled.', 403);
+  const [workspace] = await rows<{ enabled_modules: string[] }>(
+    tx,
+    sql`SELECT enabled_modules FROM workspaces WHERE id=${workspaceId}`,
+  );
+  if (!workspace?.enabled_modules.includes('lead-engine'))
+    throw new AppError(
+      'MODULE_DISABLED',
+      'Contact research is not enabled for this workspace.',
+      422,
+    );
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId + ':enrichment-create'}))`,
+  );
+  const [existing] = await rows<{ id: string; config: unknown }>(
+    tx,
+    sql`SELECT id,config FROM enrichment_batches WHERE workspace_id=${workspaceId} AND idempotency_key=${key}`,
+  );
+  if (existing) {
+    if (canonicalJson(existing.config) !== canonicalJson(config))
+      throw new AppError(
+        'IDEMPOTENCY_CONFLICT',
+        'Key was used for a different enrichment request.',
+        409,
+      );
+    return { id: existing.id, state: 'queued' };
+  }
+  const locations = await rows<{ id: string; is_example: boolean }>(
+    tx,
+    sql`SELECT l.id,l.is_example FROM store_locations l LEFT JOIN research_profiles p ON p.location_id=l.id AND p.workspace_id=l.workspace_id WHERE l.workspace_id=${workspaceId} AND l.merged_into_id IS NULL AND (${!config.locationIds} OR l.id IN (SELECT jsonb_array_elements_text(${JSON.stringify(config.locationIds ?? [])}::jsonb))) AND (${!config.searchId} OR EXISTS(SELECT 1 FROM discovery_job_leads dl WHERE dl.workspace_id=${workspaceId} AND dl.location_id=l.id AND dl.job_id=${config.searchId ?? ''})) AND (${config.mode !== 'missing'} OR NOT EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND e.review_status<>'rejected')) AND (${config.mode !== 'retry'} OR p.status IN ('failed','partially_completed') OR EXISTS(SELECT 1 FROM enrichment_jobs j WHERE j.workspace_id=${workspaceId} AND j.location_id=l.id AND j.state='failed')) AND (${config.mode !== 'owners' || !!config.locationIds} OR NOT EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.role='owner' AND c.name IS NOT NULL AND c.review_status<>'rejected')) AND (${config.mode !== 'buyers' || !!config.locationIds} OR NOT EXISTS(SELECT 1 FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.role='buyer' AND c.name IS NOT NULL AND c.review_status<>'rejected')) AND (${config.mode !== 'unresolved'} OR p.status IS NULL OR p.status NOT IN ('completed','research_complete')) ORDER BY l.created_at DESC LIMIT ${config.maxLeads}`,
+  );
+  if (!locations.length)
+    throw new AppError('NO_LEADS', 'No eligible leads match the selection.', 422);
+  if (config.mode === 'retry')
+    for (const location of locations)
+      await tx.execute(
+        sql`UPDATE research_attempts SET retry_after=now() WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND (status='limited' OR (status='failed' AND (provider<>'website' OR EXISTS(SELECT 1 FROM jsonb_array_elements(result->'pages') p WHERE p->>'retryEligible'='true'))))`,
+      );
+  if (
+    config.locationIds &&
+    config.mode !== 'missing' &&
+    config.mode !== 'retry' &&
+    new Set(config.locationIds).size !== locations.length
+  )
+    throw new AppError(
+      'LOCATION_UNAVAILABLE',
+      'Some selected locations are outside this workspace, merged, or exceed the job limit.',
+      422,
+    );
+  const batchId = randomUUID(),
+    executionId = randomUUID();
+  await tx.execute(
+    sql`INSERT INTO workflows(id,workspace_id,name,definition) VALUES(${workspaceId + '-enrichment-v1'},${workspaceId},'Contact enrichment v1','{"key":"contact-enrichment-v1"}'::jsonb) ON CONFLICT DO NOTHING`,
+  );
+  await tx.execute(
+    sql`INSERT INTO workflow_executions(id,workspace_id,workflow_id,state,input) VALUES(${executionId},${workspaceId},${workspaceId + '-enrichment-v1'},'queued',${JSON.stringify(config)}::jsonb)`,
+  );
+  await tx.execute(
+    sql`INSERT INTO enrichment_batches(id,workspace_id,execution_id,mode,config,idempotency_key,total) VALUES(${batchId},${workspaceId},${executionId},${config.mode},${JSON.stringify(config)}::jsonb,${key},${locations.length})`,
+  );
+  for (const loc of locations)
+    await tx.execute(
+      sql`INSERT INTO enrichment_jobs(id,workspace_id,location_id,batch_id,missing_fields) VALUES(${randomUUID()},${workspaceId},${loc.id},${batchId},'["business_email","owner","buyer","owner_email"]'::jsonb)`,
+    );
+  const [assigned] = await rows<{ id: string }>(
+    tx,
+    sql`SELECT id FROM agents WHERE workspace_id=${workspaceId} AND enabled=true AND definition_id='dizzle-enrichment' ORDER BY id LIMIT 1`,
+  );
+  if (!assigned)
+    throw new AppError('AGENT_UNAVAILABLE', 'No enabled enrichment agent is configured.', 422);
+  await tx.execute(
+    sql`INSERT INTO tasks(id,workspace_id,execution_id,assigned_agent_id,title,input) VALUES(${randomUUID()},${workspaceId},${executionId},${assigned.id},${'Contact research: ' + locations.length + ' locations'},${JSON.stringify({ batchId })}::jsonb)`,
+  );
+  await tx.execute(
+    sql`INSERT INTO enrichment_outbox(id,workspace_id,batch_id) VALUES(${randomUUID()},${workspaceId},${batchId})`,
+  );
+  await researchAudit(tx, workspaceId, userId, 'enrichment.created', batchId, {
+    config,
+    total: locations.length,
+  });
+  return { id: batchId, state: 'queued' };
+}
+
+export async function commandEnrichmentBatch(
+  tx: Executor,
+  userId: string,
+  workspaceId: string,
+  id: string,
+  action: string,
+) {
+  const [batch] = await rows<{ state: string; execution_id: string }>(
+    tx,
+    sql`SELECT state,execution_id FROM enrichment_batches WHERE workspace_id=${workspaceId} AND id=${id} FOR UPDATE`,
+  );
+  if (!batch) throw new AppError('NOT_FOUND', 'Research job not found.', 404);
+  const allowed: Record<string, string[]> = {
+    pause: ['queued', 'running'],
+    resume: ['paused'],
+    cancel: ['queued', 'running', 'paused'],
+    retry: ['failed', 'partially_completed'],
+  };
+  if (!allowed[action]?.includes(batch.state))
+    throw new AppError('INVALID_TRANSITION', 'This job action is unavailable.', 409);
+  const target = action === 'pause' ? 'paused' : action === 'cancel' ? 'cancelled' : 'queued';
+  await tx.execute(
+    sql`UPDATE enrichment_batches SET state=${target},error=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id}`,
+  );
+  if (action === 'retry') {
+    await tx.execute(
+      sql`UPDATE enrichment_jobs SET state='queued',lease_token=NULL,lease_until=NULL,error=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state IN ('failed','partially_completed')`,
+    );
+    await tx.execute(
+      sql`UPDATE research_attempts SET retry_after=now() WHERE workspace_id=${workspaceId} AND location_id IN (SELECT location_id FROM enrichment_jobs WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state='queued') AND (status='limited' OR (status='failed' AND (provider<>'website' OR EXISTS(SELECT 1 FROM jsonb_array_elements(result->'pages') p WHERE p->>'retryEligible'='true'))))`,
+    );
+  } else
+    await tx.execute(
+      sql`UPDATE enrichment_jobs SET state=${target},lease_token=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND batch_id=${id} AND state IN ('queued','running','paused')`,
+    );
+  await tx.execute(
+    sql`UPDATE workflow_executions SET state=${target},updated_at=now() WHERE workspace_id=${workspaceId} AND id=${batch.execution_id}`,
+  );
+  await tx.execute(
+    sql`UPDATE tasks SET state=${target},updated_at=now() WHERE workspace_id=${workspaceId} AND execution_id=${batch.execution_id}`,
+  );
+  if (target === 'queued')
+    await tx.execute(
+      sql`INSERT INTO enrichment_outbox(id,workspace_id,batch_id) VALUES(${randomUUID()},${workspaceId},${id})`,
+    );
+  await researchAudit(tx, workspaceId, userId, 'enrichment.' + action, id, {});
+  return { ok: true };
 }

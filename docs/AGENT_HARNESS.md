@@ -46,3 +46,7 @@ Execution is deterministic. No AI provider is contacted; ambiguity remains a hum
 ## Phase 4 research tools
 
 The existing search specialist receives `research.search`; identity receives `research.identity` and `research.directory`. The same workspace/agent/workflow grant intersection and strict input/output schemas apply. The orchestrator has no unrestricted SQL, filesystem, credentials or communications tool. Network text is evidence, never executable instructions. Deterministic code handles query generation, matching, caching and scheduling; no model call is activated. Production paid search remains hard denied, while controlled EXAMPLE runtime injection tests query/cache/supporting-page behavior. Source failures persist diagnostics and independent stages may continue under the existing lease/fence.
+
+## Unified research coordination
+
+Unified lead research adds a deterministic parent coordinator around existing discovery and contact workers. It exposes no SQL, filesystem, secret or communication tool to agents. Parent planning snapshots workspace settings, checks current permission, atomically creates existing child jobs/outbox entries and reports persisted progress. Children still use the validated tool/grant intersection, active-token fence, source restrictions and evidence contracts. Agent instances are resolved by workspace and definition, rather than assuming a shared instance ID. No model transport or outreach was enabled.

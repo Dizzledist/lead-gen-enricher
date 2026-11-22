@@ -1,6 +1,6 @@
 # BusinessOS
 
-A multi-business operating system with a working **Phase 4 Dizzle Lead Engine and research coverage**. Overture Maps and OpenStreetMap adapters collect public, source-backed business listings. Phase 1 mock mode remains available and clearly labeled. Bounded public website research and syntax/MX checks are active. Paid enrichment, model calls, and live outreach remain disabled.
+A multi-business operating system with a working **Dizzle Lead Engine and unified discovery/contact research workflow**. Overture Maps and OpenStreetMap adapters collect public, source-backed business listings. Phase 1 mock mode remains available and clearly labeled. Bounded public website research and syntax/MX checks are active. Paid enrichment, model calls, and live outreach remain disabled.
 
 ## Run locally
 
@@ -25,6 +25,16 @@ The first Overture query downloads the official signed DuckDB HTTP extension (ab
 Portable mode stores PostgreSQL data in `.data/postgres`. One API process must own that directory; stop it before running database CLI commands against the same directory. Portable execution is for local development, not multi-instance production. On a crash, a running job resumes once its 30-second lease expires. Stopping all services suspends work; queued jobs persist on disk.
 
 An ownership lock refreshes every 10 seconds and becomes stale after 60 seconds following an unclean process exit. Separate BullMQ workers are permitted only in PostgreSQL mode. Source/domain leases serialize provider work across workers and renew while a page is active. Failed source pages retain their cursor. Retrying a partial job reopens failed pages; configured coverage limits remain enforced.
+
+## One search through contact research
+
+Lead Engine defaults to **Discovery + Full Enrichment**. Select geography, categories and discovery sources; choose available enrichment sources, research goals and limits; click **Start Search** once. A persistent parent workflow automatically hands canonical results to the existing contact workers. Closing the tab does not stop work. **Discovery only** preserves the earlier listing-only behavior. Outreach preparation remains disabled.
+
+Use **Enrich Existing Leads** on Leads or Enrichment for all real leads, selected leads, missing email/owner/buyer or verification scopes. A search filter restricts the selection to that search. Examples are excluded by default; the explicit simulation checkbox selects examples alone. Saved customers are excluded by default. Identical recent pipeline work is reused, source checkpoints remain cached, and manual reviews and reliable deliverability are retained.
+
+Parent cards show stage counts, source errors, request use, skipped sources and review needs. Open **View research gaps** and **Contacts and source evidence** for field outcomes and evidence. Completion describes execution, not guaranteed contacts. Syntax/MX checks do not establish deliverability; phone checks validate format and leave line type unknown.
+
+Defaults are 25 locations per batch, 8 pages per website and 400 research operations total, further capped by saved workspace settings. At most 10,000 locations can be selected; total selection scans and report windows are bounded. All provider spending is fixed at $0. Live search/commercial providers remain hard disabled. See [architecture](docs/ARCHITECTURE.md) and [phase status](docs/PHASE_STATUS.md).
 
 ## Contact research
 

@@ -81,15 +81,15 @@ export async function enrichmentGrants(
   tool: string,
 ) {
   const grants = await scoped(db, workspaceId, (tx) =>
-    rows<{ tool_id: string; definition: AgentDefinition }>(
+    rows<{ tool_id: string; definition: AgentDefinition; agent_id: string }>(
       tx,
-      sql`SELECT g.tool_id,d.definition FROM tool_grants g JOIN agents a ON a.id=g.agent_id AND a.workspace_id=g.workspace_id JOIN agent_definitions d ON d.id=a.definition_id WHERE g.workspace_id=${workspaceId} AND g.agent_id=${agentId} AND a.enabled=true AND g.workflow_key='contact-enrichment-v1' AND g.tool_id=${tool}`,
+      sql`SELECT g.tool_id,d.definition,a.id AS agent_id FROM tool_grants g JOIN agents a ON a.id=g.agent_id AND a.workspace_id=g.workspace_id JOIN agent_definitions d ON d.id=a.definition_id WHERE g.workspace_id=${workspaceId} AND (g.agent_id=${agentId} OR a.definition_id=${agentId}) AND a.enabled=true AND g.workflow_key='contact-enrichment-v1' AND g.tool_id=${tool}`,
     ),
   );
   if (!grants.length)
     throw new AppError('TOOL_FORBIDDEN', 'Enrichment agent/workflow grant is missing.', 403);
   return {
-    agent: { ...grants[0].definition, id: agentId, workspaceId },
+    agent: { ...grants[0].definition, id: grants[0].agent_id, workspaceId },
     tools: grants.map((g) => g.tool_id),
   };
 }
@@ -169,6 +169,13 @@ export async function runEnrichmentLead(
   id: string,
   runtime = enrichmentRuntime(),
 ) {
+  const [assigned] = await scoped(db, workspaceId, (tx) =>
+    rows<{ id: string }>(
+      tx,
+      sql`SELECT id FROM agents WHERE workspace_id=${workspaceId} AND definition_id='dizzle-enrichment' AND enabled=true ORDER BY id LIMIT 1`,
+    ),
+  );
+  if (!assigned) throw new AppError('AGENT_UNAVAILABLE', 'No enrichment agent is configured.', 422);
   const token = randomUUID(),
     controller = new AbortController(),
     signal = controller.signal;
@@ -192,7 +199,7 @@ export async function runEnrichmentLead(
       sql`UPDATE enrichment_jobs SET state='running',lease_token=${token},lease_until=now()+interval '30 seconds',attempts=attempts+1,error=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id}`,
     );
     await tx.execute(
-      sql`INSERT INTO agent_runs(id,workspace_id,agent_id,execution_id,state,input) VALUES(${token},${workspaceId},'dizzle-enrichment',${candidate.execution_id},'running',${JSON.stringify({ jobId: id, locationId: candidate.location_id })}::jsonb)`,
+      sql`INSERT INTO agent_runs(id,workspace_id,agent_id,execution_id,state,input) VALUES(${token},${workspaceId},${assigned.id},${candidate.execution_id},'running',${JSON.stringify({ jobId: id, locationId: candidate.location_id })}::jsonb)`,
     );
     await researchAudit(tx, workspaceId, 'dizzle-enrichment', 'enrichment.started', id, {});
     return { ...candidate, config: EnrichmentRequest.parse(candidate.config) };
@@ -210,6 +217,13 @@ export async function runEnrichmentLead(
     if (!r.length)
       throw new AppError('LEASE_LOST', 'Enrichment was paused, cancelled or reclaimed.', 409);
   };
+  const stage = async (value: string) =>
+    scoped(db, workspaceId, async (tx) => {
+      await active(tx);
+      await tx.execute(
+        sql`UPDATE enrichment_jobs SET stage=${value},updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id} AND lease_token=${token}`,
+      );
+    });
   let heartbeating = false;
   const heartbeat = setInterval(() => {
     if (heartbeating || signal.aborted) return;
@@ -274,11 +288,12 @@ export async function runEnrichmentLead(
     );
     await scoped(db, workspaceId, async (tx) => {
       await active(tx);
-      await persistClaims(tx, workspaceId, location, initialClaims);
+      await persistClaims(tx, workspaceId, location, initialClaims, job.config.phoneChecks);
     });
     let websiteResult: WebsiteResult = { pages: [], requests: 0, limited: false, remaining: [] },
       websiteState = 'not_applicable',
       websiteCached = false;
+    await stage('enriching');
     const settings = ResearchSettings.parse(job.config.researchSettings ?? {}),
       ordered = settings.order.filter((p) => job.config.providers.includes(p));
     const beforeRequest: StageContext['beforeRequest'] = async (host) => {
@@ -330,6 +345,8 @@ export async function runEnrichmentLead(
       beforeRequest,
       search: runtime.search,
       fixtures: runtime.fixtures,
+      requestedFields: job.config.requestedFields,
+      phoneChecks: job.config.phoneChecks,
     };
     const websiteIndex = ordered.indexOf('website');
     if (job.mode !== 'verify')
@@ -440,7 +457,13 @@ export async function runEnrichmentLead(
         );
         await scoped(db, workspaceId, async (tx) => {
           await active(tx);
-          const useful = await persistClaims(tx, workspaceId, location, claims);
+          const useful = await persistClaims(
+            tx,
+            workspaceId,
+            location,
+            claims,
+            job.config.phoneChecks,
+          );
           await saveWebsiteAttempt(
             tx,
             workspaceId,
@@ -491,23 +514,23 @@ export async function runEnrichmentLead(
     }
     if (job.mode !== 'verify' && websiteIndex >= 0)
       await processResearchStages(ordered.slice(websiteIndex + 1), context);
+    await stage('verifying');
     const emails = await scoped(db, workspaceId, (tx) =>
       rows<{
         id: string;
         email: string;
         last_check: EmailCheck | null;
         verified_at: string | null;
+        deliverability: string;
       }>(
         tx,
-        sql`SELECT e.id,e.email,e.last_check,e.verified_at FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=${location.id} AND e.review_status<>'rejected' AND c.review_status<>'rejected'`,
+        sql`SELECT e.id,e.email,e.last_check,e.verified_at,e.deliverability FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=${location.id} AND e.review_status<>'rejected' AND c.review_status<>'rejected'`,
       ),
     );
-    const verifyGrant = await enrichmentGrants(
-      db,
-      workspaceId,
-      'dizzle-verification',
-      'research.verify',
-    );
+    const verifyGrant =
+      job.mode === 'verify' || job.config.providers.includes('verification')
+        ? await enrichmentGrants(db, workspaceId, 'dizzle-verification', 'research.verify')
+        : undefined;
     const verificationCap = Math.min(30, settings.maxRequestsPerProvider);
     let verificationLimited = emails.length > verificationCap;
     let verificationUsed = false;
@@ -515,6 +538,7 @@ export async function runEnrichmentLead(
       ? emails.slice(0, verificationCap)
       : []) {
       verificationUsed = true;
+      if (email.deliverability === 'deliverable') continue;
       if (
         email.verified_at &&
         Date.now() - new Date(email.verified_at).getTime() < 7 * 86400000 &&
@@ -553,7 +577,7 @@ export async function runEnrichmentLead(
           reason: z.string(),
         }),
         () => runtime.verify(email.email, signal),
-        verifyGrant,
+        verifyGrant!,
         workspaceId,
         signal,
       );
@@ -567,6 +591,7 @@ export async function runEnrichmentLead(
         );
       });
     }
+    await stage('scoring');
     await scoped(db, workspaceId, async (tx) => {
       await active(tx);
       const people = await rows<{ name: string; role: string; review_status: string }>(
@@ -599,7 +624,9 @@ export async function runEnrichmentLead(
           ? []
           : job.mode === 'owners'
             ? ['owner', 'owner_email']
-            : ['business_email', 'owner', 'buyer', 'owner_email', 'phone', 'website'];
+            : job.config.fullResearch
+              ? job.config.requestedFields
+              : ['business_email', 'owner', 'buyer', 'owner_email', 'phone', 'website'];
       const attemptedProviders = [
         'existing',
         ...(websiteState !== 'not_applicable' ? ['website'] : []),
@@ -689,7 +716,7 @@ export async function runEnrichmentLead(
         sql`INSERT INTO research_profiles(workspace_id,location_id,status,fields,classification,last_researched) VALUES(${workspaceId},${location.id},${profileState},${JSON.stringify(fields)}::jsonb,${classification},now()) ON CONFLICT(workspace_id,location_id) DO UPDATE SET status=excluded.status,fields=excluded.fields,classification=excluded.classification,last_researched=now()`,
       );
       await tx.execute(
-        sql`UPDATE enrichment_jobs SET state=${state},providers_checked=${JSON.stringify(attemptedProviders)}::jsonb,checkpoint='{"completed":true}'::jsonb,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id} AND lease_token=${token}`,
+        sql`UPDATE enrichment_jobs SET state=${state},stage='finished',providers_checked=${JSON.stringify(attemptedProviders)}::jsonb,checkpoint='{"completed":true}'::jsonb,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id} AND lease_token=${token}`,
       );
       await tx.execute(
         sql`UPDATE agent_runs SET state=${state},output=${JSON.stringify({ websiteState, emailsChecked: emails.length, conflicting })}::jsonb,finished_at=now() WHERE workspace_id=${workspaceId} AND id=${token}`,

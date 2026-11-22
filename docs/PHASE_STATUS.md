@@ -1,4 +1,30 @@
-# Phase status - Phase 4
+# Phase status - unified lead discovery and enrichment
+
+## Current unified workflow extension
+
+This extension follows commit `1084779` on feature branch `feat/unified-lead-research`. [The request](UNIFIED_RESEARCH_SPEC.md) connects existing components without rebuilding discovery, contact research or the agent harness.
+
+- **Implemented:** Lead Engine defaults to Discovery + Full Enrichment; one Start Search creates a persistent parent and automatically hands canonical results to existing enrichment workers. Discovery-only remains available. Outreach preparation remains disabled.
+- **Implemented:** created/discovering/deduplicating/enriching/verifying/scoring/review/completed/partial/failed/cancelled/paused lifecycle; stage counts, source errors, request use, gaps and evidence links. Parent coordination is independent of browser lifetime and long-running portable requests.
+- **Implemented:** configured provider selection, business-email/owner/manager/buyer/person-email goals, website and syntax/MX checks, optional phone formatting, customer exclusion, bounded batches and one total request cap. Saved workspace settings remain authoritative; provider spending is fixed at zero.
+- **Implemented:** Enrich Existing Leads for all real/selected/missing-email/missing-owner/missing-buyer/verification scopes, optionally restricted to a search. Real/example origins remain separate; examples are excluded by default. Recent identical pipeline work is reused; manual decisions, source/page caches and reliable prior deliverability are preserved.
+- **Implemented:** real-only research dashboard, actual contact/gap counts, per-lead source evidence and category review. Missing websites are configuration gaps; capped discovery has a partial stage label. Failed children cannot inflate later-stage completed counts.
+- **Implemented:** additive migration `0011_unified_lead_research.sql`, forced tenant RLS/composite FKs and aligned Drizzle types. Fresh migrations/seed/replay validate 61 common tables; migrations 0001-0010 are unchanged.
+- **Disabled/unconfigured:** live SerpApi and commercial paid adapters remain hard denied, including with keys/environment flags. Existing optional interfaces and typed search parser are reused. Identity/licensing/directory need applicable permitted imports; fixture datasets do not configure real research. No model call or outreach was enabled.
+
+### Measured normal-workspace validation - November 21, 2026
+
+`Vegas CBD - unified research validation` was started once through the UI, then the test browser closed. Overture returned five existing canonical candidates, zero new locations, in four logical adapter operations. The five-record cap made geographic coverage partial. All five automatically entered three enrichment batches (2/2/1), using seven research operations and $0 provider/model fees. Parent `2ce27b74-a861-41d1-b89c-de88e212a2d3` ended **awaiting_review** because all five have category-review evidence; these are candidates, not verified CBD retailers.
+
+No new email, owner, manager, buyer or person-email match was established. Two existing store-email candidates were retained with unknown deliverability; three sampled businesses still lack an email. Three website hosts failed DNS, one rendered page stopped at an unreviewed cross-domain move and one record lacked a website. No usable contact page was collected. Identity/licensing/directory were unconfigured. A selected-lead backfill reused all five jobs, created no additional batch and used zero new provider requests. Real business count stayed 172, alongside eight labeled examples. See [live validation](LIVE_VALIDATION.md) for exact evidence, IDs and restrictions.
+
+### Verification and practical limits
+
+**Final verification: 127 tests passed, one external infrastructure test skipped; all nine browser scenarios passed.** Type checking, lint, formatting, clean migrations/seed/replay (61 tables) and production build passed. The prior 112-test/eight-browser suite is preserved; 15 pipeline tests and one browser scenario were added. Portable recovery, handoff races, shared-work cancellation, stale-write fences, request budgets, permission/isolation, review preservation and real/example separation have dedicated tests. External PostgreSQL/PostGIS and Redis are unavailable: executable probes found no docker/psql/redis-server and ports 5432/6379 refused connections. Real non-superuser RLS, distributed locks/workers, BullMQ restart/retry/outbox delivery and Redis outages remain unexecuted; the infrastructure test is skipped, not passed.
+
+Selection scans at most 10,001 ordered records, creates at most 10,000 targets and uses batches of at most 100. Lists/details expose 200/500-row windows; dataset source matching retains its 500-row scoped limit. Seven-day reuse can retain partial outcomes until retry, changed inputs or expiry. Missing data and access restrictions remain honest gaps. This is a local development workflow, not proof of national coverage or distributed production safety.
+
+## Preserved Phase 4 history
 
 Phase 4 extends Phase 3 commit `3280a91` with persistent research-source orchestration, permitted public rendering, licensed public-data imports and actionable coverage reports. Phases 1-3, CRM/accounting/invoice behavior and the no-outreach boundary are preserved. This is a locally runnable foundation; distributed production safety remains unverified.
 

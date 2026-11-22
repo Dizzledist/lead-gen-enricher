@@ -25,6 +25,8 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `apps/server/src/enrichment/store.ts`
 - `apps/server/src/enrichment/test-fixtures.ts`
 - `apps/server/src/index.ts`
+- `apps/server/src/pipeline/service.ts`
+- `apps/server/src/pipeline/store.ts`
 - `apps/server/src/queue.ts`
 - `apps/server/src/service.ts`
 - `apps/web/AGENTS.md`
@@ -42,6 +44,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `apps/web/src/components/discovery-controls.tsx`
 - `apps/web/src/components/enrichment.tsx`
 - `apps/web/src/components/research-sources.tsx`
+- `apps/web/src/components/research-workflows.tsx`
 - `apps/web/src/components/ui/button.tsx`
 - `apps/web/src/lib/auth.ts`
 - `apps/web/src/lib/utils.ts`
@@ -64,6 +67,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `docs/PROJECT_SPEC.md`
 - `docs/PROVIDER_INTEGRATIONS.md`
 - `docs/SOURCE_ACCESS_AUDIT.md`
+- `docs/UNIFIED_RESEARCH_SPEC.md`
 - `eslint.config.mjs`
 - `package-lock.json`
 - `package.json`
@@ -74,6 +78,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `packages/core/package.json`
 - `packages/core/src/enrichment.ts`
 - `packages/core/src/index.ts`
+- `packages/core/src/pipeline.ts`
 - `packages/core/src/research-coverage.ts`
 - `packages/db/migrations/0001_foundation.sql`
 - `packages/db/migrations/0002_workspace_policies.sql`
@@ -85,11 +90,13 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `packages/db/migrations/0008_research_indexes.sql`
 - `packages/db/migrations/0009_research_coverage.sql`
 - `packages/db/migrations/0010_contact_contribution_identity.sql`
+- `packages/db/migrations/0011_unified_lead_research.sql`
 - `packages/db/package.json`
 - `packages/db/src/cli.ts`
 - `packages/db/src/discovery-schema.ts`
 - `packages/db/src/enrichment-schema.ts`
 - `packages/db/src/index.ts`
+- `packages/db/src/pipeline-schema.ts`
 - `packages/db/src/research-coverage-schema.ts`
 - `packages/db/src/schema.ts`
 - `packages/db/src/seed.ts`
@@ -129,6 +136,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `tests/infrastructure.test.ts`
 - `tests/integration.test.ts`
 - `tests/overture-native.test.ts`
+- `tests/pipeline.test.ts`
 - `tests/research-coverage-integration.test.ts`
 - `tests/research-coverage.test.ts`
 - `tsconfig.json`

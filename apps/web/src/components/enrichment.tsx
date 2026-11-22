@@ -1,5 +1,6 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { ResearchWorkflows } from './research-workflows';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   Search,
@@ -109,6 +110,48 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
       setBusy(false);
     }
   };
+  const openLead = useCallback(
+    (locationId: string) => {
+      const found = data?.leads.find((l) => l.id === locationId);
+      if (found) setDetail(found);
+      else
+        void call<Detail>(base + '/enrichment-detail?locationId=' + locationId)
+          .then((d) =>
+            setDetail({
+              ...d.location,
+              name: String(d.location.name ?? ''),
+              city: String(d.location.city ?? ''),
+              state: String(d.location.state ?? ''),
+              address: String(d.location.address ?? ''),
+              category: String(d.location.category ?? ''),
+              website: typeof d.location.website === 'string' ? d.location.website : null,
+              phone: typeof d.location.phone === 'string' ? d.location.phone : null,
+              email: typeof d.location.email === 'string' ? d.location.email : null,
+              is_example: d.location.is_example === true,
+              id: locationId,
+              emails: [],
+              people: [],
+              phones: [],
+              sources: [],
+              fields: {},
+              status: 'pending',
+              classification: '',
+              cost_cents: 0,
+              last_researched: null,
+            } as EnrichmentLead),
+          )
+          .catch((e) => setError(e.message));
+    },
+    [data, base],
+  );
+  const openedLocation = useRef<string | null>(null),
+    requestedLocation = searchParams.get('locationId');
+  useEffect(() => {
+    if (requestedLocation && openedLocation.current !== requestedLocation) {
+      openedLocation.current = requestedLocation;
+      openLead(requestedLocation);
+    }
+  }, [requestedLocation, openLead]);
   const create = (mode: string, scope: 'selected' | 'all' = 'selected', fullResearch = false) =>
     act(() =>
       call(base + '/enrichment', {
@@ -155,13 +198,19 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
           {error}
         </p>
       )}
+      <ResearchWorkflows
+        workspaceId={workspaceId}
+        showBackfill
+        selectedIds={selected}
+        searchId={filters.searchId}
+      />
       <div className="enrichment-stats">
         {[
           ['Total businesses', summary.businesses, Users],
           ['Businesses with emails', summary.with_email, Mail],
           ['Owner names', summary.owners, Users],
           ['Buyer contacts', summary.buyers, Users],
-          ['Verified owner emails', summary.verified_owner_emails, ShieldCheck],
+          ['Deliverable person-associated emails', summary.verified_person_emails, ShieldCheck],
           ['Missing emails', summary.missing_email, Mail],
           ['Research exhausted', summary.exhausted, FileSearch],
           ['Enrichment costs', '$' + ((summary.cost_cents ?? 0) / 100).toFixed(2), Coins],
@@ -235,7 +284,7 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
                 ['', 'All contacts'],
                 ['website', 'Has website'],
                 ['store-email', 'Has store email'],
-                ['owner-email', 'Has owner/buyer email'],
+                ['owner-email', 'Has person-associated email'],
                 ['verified-email', 'Has deliverable email'],
                 ['missing-email', 'Missing email'],
                 ['missing-owner', 'Missing owner'],
@@ -436,7 +485,7 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
                   'Owner',
                   'Purchasing contact',
                   'Store email',
-                  'Owner/buyer email',
+                  'Person-associated email',
                   'Phone',
                   'Phone type',
                   'Contact confidence',
@@ -586,19 +635,22 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
                 </small>
               </div>
               <div className="research-job-actions">
-                {(['queued', 'running'].includes(j.state)
-                  ? [
-                      ['pause', 'Pause', Pause],
-                      ['cancel', 'Cancel', Square],
-                    ]
-                  : j.state === 'paused'
+                {j.parent_id && <a href="/workflows">Managed by unified workflow</a>}
+                {(j.parent_id
+                  ? []
+                  : ['queued', 'running'].includes(j.state)
                     ? [
-                        ['resume', 'Resume', Play],
+                        ['pause', 'Pause', Pause],
                         ['cancel', 'Cancel', Square],
                       ]
-                    : ['failed', 'partially_completed'].includes(j.state)
-                      ? [['retry', 'Retry', RefreshCw]]
-                      : []
+                    : j.state === 'paused'
+                      ? [
+                          ['resume', 'Resume', Play],
+                          ['cancel', 'Cancel', Square],
+                        ]
+                      : ['failed', 'partially_completed'].includes(j.state)
+                        ? [['retry', 'Retry', RefreshCw]]
+                        : []
                 ).map(([action, label, Icon]) => {
                   const I = Icon as typeof Pause;
                   return (
@@ -637,37 +689,7 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
       <ResearchSources
         workspaceId={workspaceId}
         onFilter={(value) => filter('filter', value)}
-        onDetail={(locationId) => {
-          const found = data?.leads.find((l) => l.id === locationId);
-          if (found) setDetail(found);
-          else
-            void call<Detail>(base + '/enrichment-detail?locationId=' + locationId)
-              .then((d) =>
-                setDetail({
-                  ...d.location,
-                  name: String(d.location.name ?? ''),
-                  city: String(d.location.city ?? ''),
-                  state: String(d.location.state ?? ''),
-                  address: String(d.location.address ?? ''),
-                  category: String(d.location.category ?? ''),
-                  website: typeof d.location.website === 'string' ? d.location.website : null,
-                  phone: typeof d.location.phone === 'string' ? d.location.phone : null,
-                  email: typeof d.location.email === 'string' ? d.location.email : null,
-                  is_example: d.location.is_example === true,
-                  id: locationId,
-                  emails: [],
-                  people: [],
-                  phones: [],
-                  sources: [],
-                  fields: {},
-                  status: 'pending',
-                  classification: '',
-                  cost_cents: 0,
-                  last_researched: null,
-                } as EnrichmentLead),
-              )
-              .catch((e) => setError(e.message));
-        }}
+        onDetail={openLead}
       />
       {detail && (
         <ContactDetail

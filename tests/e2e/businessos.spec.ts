@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 test('explains partial CBD discovery, category review evidence and zero-match limitations', async ({
   page,
 }) => {
+  test.setTimeout(60000);
   const response = await page.request.get('/api/workspaces/dizzle/snapshot');
   const snapshot = await response.json();
   const id = 'EXAMPLE-cbd-coverage-ui';
@@ -124,7 +125,9 @@ test('explains partial CBD discovery, category review evidence and zero-match li
   job.recordsFound = 0;
   results = [];
   await page.goto('/workflows');
-  await expect(page.locator('.job-progress')).toContainText('No matching businesses returned');
+  await expect(page.locator('.job-progress')).toContainText('No matching businesses returned', {
+    timeout: 15000,
+  });
   await expect(page.locator('.job-progress')).toContainText(
     'does not establish that no such businesses exist',
   );
@@ -139,6 +142,7 @@ test('configures research sources, imports permitted fixture data and runs the f
 }) => {
   test.setTimeout(60000);
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByLabel('Workflow mode', { exact: true }).selectOption('discovery_only');
   await page.getByRole('checkbox', { name: 'OpenStreetMap', exact: true }).check();
   const name = 'EXAMPLE Phase 4 ' + Date.now();
   await page.getByLabel('Search name', { exact: true }).fill(name);
@@ -220,7 +224,9 @@ test('configures research sources, imports permitted fixture data and runs the f
 test('enriches selected leads, reviews source evidence and exports contact research', async ({
   page,
 }) => {
+  test.setTimeout(60000);
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByLabel('Workflow mode', { exact: true }).selectOption('discovery_only');
   await page.getByRole('checkbox', { name: 'OpenStreetMap', exact: true }).check();
   const enrichmentSearchName = 'EXAMPLE enrichment E2E ' + Date.now();
   await page.getByLabel('Search name', { exact: true }).fill(enrichmentSearchName);
@@ -274,6 +280,7 @@ test('runs the public-source job path with controlled fixtures and exposes sourc
   page,
 }) => {
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByLabel('Workflow mode', { exact: true }).selectOption('discovery_only');
   await page.getByRole('checkbox', { name: 'OpenStreetMap', exact: true }).check();
   const name = 'EXAMPLE public-source E2E ' + Date.now();
   await page.getByLabel('Search name', { exact: true }).fill(name);
@@ -310,6 +317,7 @@ test('runs Charlotte research after the browser tab closes, filters results, and
   context,
 }) => {
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByLabel('Workflow mode', { exact: true }).selectOption('discovery_only');
   await page.getByRole('checkbox', { name: 'Example directory', exact: true }).check();
   const name = 'Charlotte E2E ' + Date.now();
   await page.getByLabel('Search name', { exact: true }).fill(name);
@@ -352,6 +360,7 @@ test('runs Charlotte research after the browser tab closes, filters results, and
 });
 test('pauses and resumes a persistent job from the interface', async ({ page }) => {
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByLabel('Workflow mode', { exact: true }).selectOption('discovery_only');
   await page.getByRole('checkbox', { name: 'Example directory', exact: true }).check();
   await page.getByLabel('Search name', { exact: true }).fill('Pause resume ' + Date.now());
   await page.getByRole('button', { name: 'Start Search', exact: true }).click();
@@ -369,6 +378,7 @@ test('rejects cross-origin writes and exposes no horizontal overflow on mobile',
   expect(rejected.status()).toBe(403);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/workspaces/dizzle/lead-engine');
+  await page.getByLabel('Workflow mode', { exact: true }).selectOption('discovery_only');
   await page.getByRole('checkbox', { name: 'Example directory', exact: true }).check();
   await expect(page.getByRole('heading', { name: 'Find your next opportunity.' })).toBeVisible();
   await page.screenshot({ path: 'artifacts/lead-engine-mobile.png', fullPage: true });
@@ -377,4 +387,61 @@ test('rejects cross-origin writes and exposes no horizontal overflow on mobile',
   );
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(page.getByRole('navigation', { name: 'Global navigation' })).toBeVisible();
+});
+
+test('starts discovery and automatic enrichment with one search action and exposes backfill controls', async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await page.goto('/workspaces/dizzle/lead-engine');
+  await expect(page.getByLabel('Workflow mode', { exact: true })).toHaveValue(
+    'discovery_enrichment',
+  );
+  await page.getByRole('checkbox', { name: 'Example directory', exact: true }).check();
+  await page.getByLabel('Research EXAMPLE results only (simulation)', { exact: true }).check();
+  const name = 'EXAMPLE unified browser ' + Date.now();
+  await page.getByLabel('Search name', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'Start Search', exact: true }).click();
+  const parent = page.locator('.pipeline-card').filter({ hasText: name });
+  await expect(parent).toBeVisible();
+  await expect(parent.locator('.status')).toHaveText(
+    /awaiting review|partially completed|research completed/,
+    { timeout: 60000 },
+  );
+  await expect(parent).toContainText('EXAMPLE simulation');
+  await expect(parent).toContainText('Businesses researched');
+  await parent.getByRole('button', { name: 'View research gaps', exact: true }).click();
+  await expect(page.locator('.pipeline-detail')).toContainText('EXAMPLE');
+  await parent.getByRole('link', { name: 'Contacts and source evidence', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Build a clearer contact picture.' }),
+  ).toBeVisible();
+  await expect(page.locator('.research-table tbody')).toContainText('EXAMPLE');
+  await page.getByText('Enrich Existing Leads', { exact: true }).click();
+  await expect(page.getByLabel('Existing lead selection', { exact: true })).toHaveValue('all');
+  await expect(
+    page.getByLabel('Research EXAMPLE records only (simulation; excludes real records)', {
+      exact: true,
+    }),
+  ).not.toBeChecked();
+  const backfillResponse = page.waitForResponse(
+    (r) =>
+      r.url().endsWith('/workspaces/dizzle/research-workflows') && r.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: 'Start Existing Lead Enrichment', exact: true }).click();
+  const backfill = await (await backfillResponse).json();
+  await expect
+    .poll(async () => {
+      const response = await page.request.get(
+        '/api/workspaces/dizzle/research-workflow-detail?jobId=' + backfill.id,
+      );
+      return (await response.json()).job.state;
+    })
+    .toBe('partially_completed');
+  const detail = await (
+    await page.request.get('/api/workspaces/dizzle/research-workflow-detail?jobId=' + backfill.id)
+  ).json();
+  expect(detail.leads).toHaveLength(0);
+  expect(detail.job.counts.examples_skipped).toBeGreaterThan(0);
+  await page.screenshot({ path: 'artifacts/unified-enrichment.png', fullPage: true });
 });

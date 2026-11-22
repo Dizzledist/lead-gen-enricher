@@ -13,7 +13,13 @@ import {
 } from './research-providers';
 import { ResearchHttp, researchUrl } from './research-http';
 export const SearchHit = z.object({
-  url: z.string().url(),
+  url: z
+    .string()
+    .url()
+    .refine(
+      (url) => ['http:', 'https:'].includes(new URL(url).protocol),
+      'Search results must link to HTTP(S) public pages.',
+    ),
   title: z.string().max(500),
   snippet: z.string().max(3000).default(''),
 });
@@ -100,22 +106,7 @@ export class SerpApiSearch implements SearchApi {
         `Search provider returned HTTP ${response.status}.`,
         502,
       );
-    const body = z
-      .object({
-        organic_results: z
-          .array(
-            z.object({
-              link: z.string(),
-              title: z.string().default(''),
-              snippet: z.string().default(''),
-            }),
-          )
-          .default([]),
-      })
-      .parse(JSON.parse(response.body.toString('utf8')));
-    return body.organic_results.map((r) =>
-      SearchHit.parse({ url: r.link, title: r.title, snippet: r.snippet }),
-    );
+    return parseSerpApiResults(JSON.parse(response.body.toString('utf8')));
   }
 }
 export function corroborateSearchPage(
@@ -149,3 +140,22 @@ export function corroborateSearchPage(
 }
 // Preserve the existing provider abstraction for future configured API-backed research.
 export type ConfiguredSearchProvider = SearchResearchProvider;
+
+export function parseSerpApiResults(input: unknown) {
+  const body = z
+    .object({
+      organic_results: z
+        .array(
+          z.object({
+            link: z.string(),
+            title: z.string().default(''),
+            snippet: z.string().default(''),
+          }),
+        )
+        .default([]),
+    })
+    .parse(input);
+  return body.organic_results.map((r) =>
+    SearchHit.parse({ url: r.link, title: r.title, snippet: r.snippet }),
+  );
+}

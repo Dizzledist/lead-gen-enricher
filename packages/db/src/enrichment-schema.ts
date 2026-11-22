@@ -62,6 +62,7 @@ export const enrichmentBatches = pgTable('enrichment_batches', {
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }),
 });
 export const enrichmentJobs = pgTable('enrichment_jobs', {
+  stage: text('stage'),
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id'),
   locationId: text('location_id'),
