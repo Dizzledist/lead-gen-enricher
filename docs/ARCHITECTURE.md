@@ -133,6 +133,8 @@ The Colorado adapter is a fixed-host, reviewed-license SODA importer, not a regi
 
 ## Live research and state coverage
 
+Pinned provider HTTPS connections explicitly select the resolved address family, preserving Node's scalar DNS callback contract without weakening public-address checks or TLS validation. A native local-socket regression covers this boundary; browser fixtures clear commercial credentials independently of local `.env`.
+
 This section supersedes historical hard-denied search/Openmart statements. `MeteredService` sits inside existing enrichment tools/workers and enforces server credentials, deliberate enablement, fresh checked quota, reviewed quote/credit ceilings and an expiring selected-location/workspace approval. Transactional provider locks and the forced-RLS reservation ledger prevent duplicate/budget races. Current membership, job fences and approval state are checked again before dispatch. Unknown outcomes retain holds; new code never retries an uncertain charge. Keys alone cannot execute. Other commercial transports remain disabled.
 
 Search and website recovery share normalized query/cache accounting. Supporting result pages require the website specialist's grant as well as the search grant; snippets never establish facts. Per-result access failures are retained while other permitted results continue. Restricted directory/social automation stays blocked. Explicit current named roles use independent association/role thresholds. Source stages completed within a job remain checkpointed even when found fields change; new missing-field jobs can plan remaining queries without recharging equivalent cache hits.

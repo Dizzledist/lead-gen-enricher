@@ -18,6 +18,8 @@ export default defineConfig({
       LOCAL_DEMO: 'true',
       JOB_STEP_DELAY_MS: '200',
       BUSINESSOS_TEST_FIXTURES: 'true',
+      SERPAPI_API_KEY: '',
+      OPENMART_API_KEY: '',
       NEXT_DIST_DIR: '.next-e2e',
     },
   },

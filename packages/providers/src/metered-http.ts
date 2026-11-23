@@ -58,6 +58,7 @@ export class MeteredHttp implements MeteredTransport {
         {
           method: input.method ?? 'GET',
           signal,
+          family: address.family,
           lookup: (_h, _o, cb) => cb(null, address.address, address.family),
           headers: {
             accept: 'application/json',

@@ -163,6 +163,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `tests/infrastructure.test.ts`
 - `tests/integration.test.ts`
 - `tests/live-research.test.ts`
+- `tests/metered-http.test.ts`
 - `tests/overture-native.test.ts`
 - `tests/pipeline.test.ts`
 - `tests/research-coverage-integration.test.ts`

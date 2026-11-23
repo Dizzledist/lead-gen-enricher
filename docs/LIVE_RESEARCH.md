@@ -1,5 +1,11 @@
 # Live research and state coverage
 
+## Credential follow-up - November 22, 2026
+
+The user supplied a SerpApi key, stored only in ignored local `.env`. A real free account check reported **250 searches remaining, zero monthly usage**. The initial app check exposed a native DNS-family mismatch: Node requested an address list while the pinned lookup supplied one address. Explicitly selecting the resolved family fixes this without weakening public-address or TLS checks. A native local TCP fixture exercises the actual Node lookup contract. Browser fixture environments now explicitly clear both commercial credentials. No metered search/pilot ran; admin enablement, reviewed limits and approval remain required. Openmart is unconfigured. Earlier absent-key pilot measurements below remain historical results.
+
+Follow-up verification: `npm run check` passed (**171 tests**, one infrastructure test skipped, 69-table migration/seed/replay); the production build, formatting and all **11 browser scenarios** passed. The app's own account check returns HTTP 200. Follow-up logs are ignored under `artifacts/serpapi-credential-{check,build,browser,format}.log`. The pre-existing generated-file change is preserved, and the credential is excluded from Git.
+
 This phase follows `ccf20db` on `feat/live-research-coverage`. [The request](LIVE_RESEARCH_SPEC.md) extends the existing discovery, correction, research, scoring and review workflow. No outreach or model calls were added.
 
 ## Implemented and connected
@@ -55,7 +61,7 @@ Three strict matches were D&M Smoke & Gift Shop, Discount Smoke & Gifts and Insa
 
 The earlier 15-record pilot found zero new emails and recovered one interactively supplied website. This phase cannot claim a contact-recovery improvement against that baseline because the metered pilot did not run. The new external clients are implemented and fixture tested, not live validated. The official Nevada importer is live validated. NC input and both provider credentials/approvals remain configuration gaps.
 
-The normal local app was restarted with the additive migrations and retains **172 real leads and eight labeled examples**. Both metered providers report absent credentials, disabled settings, zero approvals and zero requests. The public Nevada validation import remains in its isolated database; it did not replace normal workspace records. Desktop and 390-pixel mobile source/provider forms were visually inspected, with no page errors or page-wide horizontal overflow.
+The normal local app was restarted with the additive migrations and retains **172 real leads and eight labeled examples**. At phase completion both metered providers reported absent credentials, disabled settings, zero approvals and zero requests; the later SerpApi credential check is recorded above. The public Nevada validation import remains in its isolated database; it did not replace normal workspace records. Desktop and 390-pixel mobile source/provider forms were visually inspected, with no page errors or page-wide horizontal overflow.
 
 ## Reproduction and operation
 

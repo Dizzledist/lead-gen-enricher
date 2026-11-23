@@ -1,5 +1,11 @@
 # Phase status - live research and state coverage
 
+## SerpApi credential follow-up - November 22, 2026
+
+The user supplied a SerpApi credential, saved only in ignored local `.env`. The free account endpoint validated it with **250 searches remaining and zero monthly usage**; no search/pilot ran. A native Node DNS-family mismatch caused the first connection check to fail; the transport now pins the chosen address family, with a local native-socket regression. Browser fixtures explicitly clear both commercial keys so local credentials cannot leak into tests. Provider enablement, reviewed spending limits and a bounded approval remain required. Openmart is still unconfigured. Prior absent-key pilot results below remain historical measurements.
+
+Follow-up verification: **171 tests passed, one infrastructure test skipped; all 11 browser scenarios passed.** Type checking, lint, fresh migration/seed/replay (69 tables), production build and formatting passed. The app's real account check succeeds; search enablement/approvals/usage remain zero. No credential is committed.
+
 ## Current extension after ccf20db
 
 [The request](LIVE_RESEARCH_SPEC.md) is implemented on `feat/live-research-coverage`; [current implementation, validation and limits](LIVE_RESEARCH.md) supersede historical boundaries below.
