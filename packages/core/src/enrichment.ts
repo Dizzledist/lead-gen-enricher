@@ -40,6 +40,19 @@ export const ResearchClaim = z.object({
   emailBusinessConfidence: z.number().int().min(0).max(100).default(0),
   provider: z.string().max(80).optional(),
   classificationReason: z.string().max(500).optional(),
+  roleDetail: z
+    .enum([
+      'owner',
+      'co_owner',
+      'general_manager',
+      'store_manager',
+      'purchasing_manager',
+      'buyer',
+      'business_officer',
+      'registered_agent',
+      'unknown',
+    ])
+    .optional(),
   sourceUrl: z.string().url(),
   title: z.string().max(300),
   method: z.string().max(100),
@@ -118,6 +131,8 @@ export type EnrichmentLead = {
   last_researched: string | null;
   fields: Record<string, { state: string; reason: string; providers: string[] }>;
   cost_cents: number;
+  metered_reserved_cents?: number;
+  metered_billing_status?: string;
   classification: string;
 };
 export type EnrichmentBatch = {

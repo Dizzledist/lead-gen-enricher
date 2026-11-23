@@ -538,9 +538,9 @@ function ProviderPreparationPanel({ workspaceId }: { workspaceId: string }) {
     <details className="provider-preparation">
       <summary>Prepare optional enrichment providers</summary>
       <p>
-        Saved limits prepare future integration. Live paid requests remain disabled. Credentials or
-        environment changes cannot activate execution. Current incremental provider cost is $0; cost
-        per new contact is unavailable when no contact was purchased.
+        These preparation limits cannot authorize live calls. Use Live research providers &
+        approvals for the separate Openmart enablement, quota check and bounded approval. Other
+        commercial integrations remain disabled. Credentials alone cannot activate execution.
       </p>
       <label>
         Prepared provider

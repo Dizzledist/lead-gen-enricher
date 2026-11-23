@@ -37,7 +37,9 @@
     ".next-phase4-build/types/**/*.ts",
     ".next-phase4-build/dev/types/**/*.ts",
     ".next-contact-recovery-build/types/**/*.ts",
-    ".next-contact-recovery-build/dev/types/**/*.ts"
+    ".next-contact-recovery-build/dev/types/**/*.ts",
+    ".next-live-research-build/types/**/*.ts",
+    ".next-live-research-build/dev/types/**/*.ts"
   ],
   "exclude": ["node_modules"]
 }

@@ -4104,3 +4104,67 @@ pre {
     grid-template-columns: 1fr;
   }
 }
+.research-sources-panel {
+  margin: 18px 0;
+  padding: 24px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.research-sources-panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.research-sources-panel p,
+.research-sources-panel details {
+  margin: 14px 0;
+  line-height: 1.5;
+}
+.research-sources-panel form {
+  display: grid;
+  gap: 16px;
+}
+.research-sources-panel form > label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+}
+.research-sources-panel fieldset {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.research-sources-panel legend {
+  max-width: 100%;
+  padding: 0 6px;
+  font-size: 13px;
+}
+.research-sources-panel input,
+.research-sources-panel select,
+.research-sources-panel textarea {
+  min-width: 0;
+  max-width: 100%;
+}
+.research-sources-panel textarea {
+  width: 100%;
+  min-height: 80px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  resize: vertical;
+}
+.research-sources-panel .table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.research-sources-panel pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 800px) {
+  .research-sources-panel {
+    padding: 16px;
+  }
+}

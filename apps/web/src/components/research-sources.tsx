@@ -155,7 +155,7 @@ export function ResearchSources({
                   'Last attempt',
                   'Success / failure',
                   'Unique contacts',
-                  'Cost',
+                  'Public fees',
                 ].map((s) => (
                   <th key={s}>{s}</th>
                 ))}
@@ -211,7 +211,13 @@ export function ResearchSources({
                           )
                         }
                       />
-                      {paid && <small>Paid calls disabled</small>}
+                      {paid && (
+                        <small>
+                          {provider.meteredReady
+                            ? 'Bounded metered approval; manage in Live research providers'
+                            : 'Configure and approve supported metered providers above'}
+                        </small>
+                      )}
                     </td>
                     <td>
                       {provider.configured
@@ -269,7 +275,10 @@ export function ResearchSources({
             <label key={key}>
               {label}
               <input aria-label={label} value="$0.00" readOnly />
-              <small>Live paid calls disabled</small>
+              <small>
+                Public-source monetary budget. Metered limits and estimates are managed separately
+                above.
+              </small>
             </label>
           ))}
         </div>
@@ -489,8 +498,8 @@ export function ResearchSources({
         </summary>
         <p>
           Each normalized email or person is attributed once within the workspace. A repeated
-          address from another source adds evidence, not another new contact. Provider costs remain
-          zero.
+          address from another source adds evidence, not another new contact. Public-source fees
+          exclude the metered reservations shown above.
         </p>
         <div className="research-table-scroll">
           <table className="research-source-table">
@@ -501,7 +510,7 @@ export function ResearchSources({
                 <th>Success / failure</th>
                 <th>Unique contacts contributed</th>
                 <th>Incremental cost</th>
-                <th>Cost per contact</th>
+                <th>Public fees per contact</th>
               </tr>
             </thead>
             <tbody>

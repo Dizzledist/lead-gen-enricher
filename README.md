@@ -1,6 +1,6 @@
 # BusinessOS
 
-A multi-business operating system with a working **Dizzle Lead Engine and unified discovery/contact research workflow**. Overture Maps and OpenStreetMap adapters collect public, source-backed business listings. Phase 1 mock mode remains available and clearly labeled. Bounded public website research and syntax/MX checks are active. Paid enrichment, model calls, and live outreach remain disabled.
+A multi-business operating system with a working **Dizzle Lead Engine and unified discovery/contact research workflow**. Overture Maps and OpenStreetMap adapters collect public, source-backed business listings. Phase 1 mock mode remains available and clearly labeled. Bounded public website research and syntax/MX checks are active. SerpApi/Openmart clients require deliberate admin configuration and bounded approval; other commercial transports, model calls and outreach remain disabled.
 
 ## Run locally
 
@@ -34,7 +34,7 @@ Use **Enrich Existing Leads** on Leads or Enrichment for all real leads, selecte
 
 Parent cards show stage counts, source errors, request use, skipped sources and review needs. Open **View research gaps** and **Contacts and source evidence** for field outcomes and evidence. Completion describes execution, not guaranteed contacts. Syntax/MX checks do not establish deliverability; phone checks validate format and leave line type unknown.
 
-Defaults are 25 locations per batch, 8 pages per website and 400 research operations total, further capped by saved workspace settings. At most 10,000 locations can be selected; total selection scans and report windows are bounded. All provider spending is fixed at $0. Live search/commercial providers remain hard disabled. See [architecture](docs/ARCHITECTURE.md) and [phase status](docs/PHASE_STATUS.md).
+Defaults are 25 locations per batch, 8 pages per website and 400 research operations total, further capped by saved workspace settings. At most 10,000 locations can be selected; total selection scans and report windows are bounded. Public-source fees remain $0. SerpApi/Openmart spending requires separately configured limits, quota checks and explicit approval. See [architecture](docs/ARCHITECTURE.md) and [phase status](docs/PHASE_STATUS.md).
 
 ## Contact research
 
@@ -52,7 +52,7 @@ The crawler uses Crawlee orchestration, a DNS-pinned HTTPS transport, Cheerio HT
 
 On **Dizzle - Enrichment**, open **Research Sources**, save source order/limits/thresholds, select a research scope, then click **Run Full Enrichment**. Website and syntax/MX checks are available. Identity, licensing, directory and profile sources accept permitted CSV/JSON imports with source/license/reviewed-access metadata. The 50-state catalog records availability honestly; it does not assert 50 active registry integrations. Registered agents/officers remain distinct from owners/buyers.
 
-Field-level reports distinguish missing configuration, access blocks, budget limits, available sources and review needs; unconfigured sources cannot be called exhausted. Source performance deduplicates unique emails across providers. Search planning/parser/cache/corroboration are fixture tested, but live SerpApi and every commercial provider remain hard disabled with zero spending budgets. Keys/environment changes cannot activate them.
+Field-level reports distinguish missing configuration, access blocks, budget limits, available sources and review needs; unconfigured sources cannot be called exhausted. Source performance deduplicates unique emails across providers. Search planning/parser/cache/corroboration are tested. Real SerpApi/Openmart clients are implemented but not live validated; keys/environment changes cannot activate lookup calls without deliberate admin enablement, fresh quota and a bounded approval. Other commercial providers remain disabled.
 
 The isolated Phase 4 pilot processed 27 records, recovered four website locations (seven usable, up from three), and found five new published email candidates: two business-linked and three requiring association review. Eighteen records still lack email. No new owner/buyer identity or person-email match was established; all mailboxes remain unverified for deliverability. No paid calls or outreach occurred. Detailed outcomes and infrastructure limits are in [live validation](docs/LIVE_VALIDATION.md).
 
@@ -62,9 +62,17 @@ On **Dizzle - Enrichment**, open **Contact recovery & review**. Existing website
 
 Select leads and click **Retry Missing Fields** to share one bounded parent. Successful field evidence and source/page caches are retained. Website rejection preserves the rejected original and prevents rediscovery from silently filling it back in.
 
-The public-source form can import up to 100 Colorado tobacco-license records per page, with a cursor. The reviewed public-domain dataset's publisher date is January 14, 2025; all twenty sampled license terms were expired. Current renewal, store eligibility and ownership remain unknown. Other states require their own reviewed imports/configuration. Optional provider preparation saves planning budgets only; live search/commercial/email/phone verification remains disabled.
+The public-source form can import up to 100 Colorado tobacco-license records per page, with a cursor. The reviewed public-domain dataset's publisher date is January 14, 2025; all twenty sampled license terms were expired. Current renewal, store eligibility and ownership remain unknown. Other states require their own reviewed imports/configuration. Optional provider preparation saves planning budgets only; other commercial/email/phone verification remains disabled; SerpApi/Openmart use the separate guarded controls.
 
-The latest isolated pilot processed fifteen Vegas/Charlotte records and recovered one website, with zero new emails or supported owners/buyers. See [the full implementation and results](docs/CONTACT_RECOVERY.md). `npm run recovery:live -- --report-only` reads this run's saved isolated data; its ignored baseline exports are required. It never opens the running app's database. `--run` and `--candidate-followup` perform bounded public work in the separate pilot database and require those actual exports; they are not fresh-clone sample-data commands.
+The latest completed contact-recovery pilot processed fifteen Vegas/Charlotte records and recovered one website, with zero new emails or supported owners/buyers. See [the full implementation and results](docs/CONTACT_RECOVERY.md). `npm run recovery:live -- --report-only` reads this run's saved isolated data; its ignored baseline exports are required. It never opens the running app's database. `--run` and `--candidate-followup` perform bounded public work in the separate pilot database and require those actual exports; they are not fresh-clone sample-data commands.
+
+## Live research and official state coverage
+
+On **Dizzle - Enrichment**, open **Live research providers & approvals**. Put optional SerpApi/Openmart keys only in local `.env`; save reviewed quote/credit/request/money limits, test the connection/quota, deliberately enable the provider and separately approve a bounded selected-lead or workspace pilot. A key alone never dispatches. Existing Start Search + Full Enrichment and Retry Missing Fields use the approved source through current jobs/tools. Unknown outcomes hold their reservation and block duplicate spending. Actual vendor billing stays unconfirmed; public fees and metered estimates are separate in UI/API/export. Openmart pending batches resume automatically from durable checkpoints.
+
+Use **Nevada & North Carolina official records** for the actual Nevada retailer PDF/cursor import or an authorized NC SOS/DOR CSV/JSON file. Preserve publication date, raw source IDs and physical state; a registry jurisdiction or tobacco listing is not an owner, purchasing manager, current-license check or store category. NC needs a permitted file; no restricted interface is scraped.
+
+**Current measured status:** both metered keys are absent and the user chose a blocked live pilot. Fifty actual records are prepared (25 Nevada/25 Charlotte), not researched by a metered provider. The separate real Nevada importer validated fifty normalized records and three strict name/address matches. No new-contact recovery rate is claimed. Run `npm run live-research:validate -- --report-only` to read the saved report; `--prepare` uses actual API/previous Charlotte exports, and `--import-nevada` validates the fixed public source in an isolated DB. These commands never run paid lookup calls. See [implementation/results](docs/LIVE_RESEARCH.md).
 
 ## PostgreSQL/PostGIS + Redis/BullMQ mode
 

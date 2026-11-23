@@ -237,6 +237,7 @@ export type SourcePanelData = {
     restrictions: string;
     enabled: boolean;
     configured: boolean;
+    meteredReady?: boolean;
     credentialsConfigured: boolean;
     records: number;
     estimatedCostCents: number;
@@ -347,7 +348,7 @@ export function fieldCoverage(input: {
     budget_exhausted: 'Create a job with an appropriate higher request limit.',
     additional_sources_available: 'Run the remaining permitted sources.',
     awaiting_provider_configuration:
-      'Configure or import a permitted source; paid providers remain disabled.',
+      'Configure or import a permitted source; metered providers need checked quota and bounded administrator approval.',
     source_access_blocked:
       'Use independent permitted sources or human research; do not retry the block.',
     partially_researched: 'Retry eligible transient failures after cooldown.',

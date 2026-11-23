@@ -1,6 +1,7 @@
 'use client';
 import { ResearchWorkflows } from './research-workflows';
 import { ContactRecovery } from './contact-recovery';
+import { LiveResearch, StateResearchSources } from './live-research';
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -38,7 +39,14 @@ async function call<T>(path: string, options?: RequestInit): Promise<T> {
 }
 type Detail = {
   location: Record<string, unknown>;
-  people: { id: string; name: string; role: string; review_status: string }[];
+  people: {
+    id: string;
+    name: string;
+    role: string;
+    review_status: string;
+    updated_at?: string;
+    evidence?: ResearchClaim[];
+  }[];
   emails: {
     id: string;
     email: string;
@@ -191,7 +199,7 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
           </p>
         </div>
         <span className="label-mini">
-          <ShieldCheck size={14} /> Research only · $0 provider spend
+          <ShieldCheck size={14} /> Research only · metered use requires approval
         </span>
       </div>
       {error && (
@@ -206,6 +214,8 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
         searchId={filters.searchId}
       />
       <ContactRecovery workspaceId={workspaceId} leads={data?.leads ?? []} selectedIds={selected} />
+      <LiveResearch workspaceId={workspaceId} selectedIds={selected} />
+      <StateResearchSources workspaceId={workspaceId} />
       <div className="enrichment-stats">
         {[
           ['Total businesses', summary.businesses, Users],
@@ -215,7 +225,7 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
           ['Deliverable person-associated emails', summary.verified_person_emails, ShieldCheck],
           ['Missing emails', summary.missing_email, Mail],
           ['Research exhausted', summary.exhausted, FileSearch],
-          ['Enrichment costs', '$' + ((summary.cost_cents ?? 0) / 100).toFixed(2), Coins],
+          ['Public research fees', '$' + ((summary.cost_cents ?? 0) / 100).toFixed(2), Coins],
         ].map(([label, value, Icon]) => {
           const I = Icon as typeof Users;
           return (
@@ -684,7 +694,7 @@ export function Enrichment({ workspaceId }: { workspaceId: string }) {
           </p>
           <p>
             Configure the source order, permitted dataset imports and request limits below. Paid
-            APIs remain off.
+            APIs require separate admin enablement, checked quota and bounded approval.
           </p>
         </section>
       </div>
@@ -837,6 +847,19 @@ function ContactDetail({
                 </select>
               </label>
               <span>Review: {p.review_status}</span>
+              {p.updated_at && (
+                <small>Last checked / updated: {new Date(p.updated_at).toLocaleString()}</small>
+              )}
+              {Array.isArray(p.evidence) && (
+                <small>
+                  Published roles:{' '}
+                  {[
+                    ...new Set(
+                      p.evidence.map((c) => c.roleDetail?.replaceAll('_', ' ')).filter(Boolean),
+                    ),
+                  ].join(', ') || 'See source evidence'}
+                </small>
+              )}
               <div>
                 <Button size="sm" disabled={busy || note.length < 3} type="submit">
                   Save correction
@@ -960,7 +983,7 @@ function ContactDetail({
             <strong>
               {a.provider} · {a.status}
             </strong>
-            <p>{a.error ?? `${a.useful_count} new evidence records · $0 provider cost`}</p>
+            <p>{a.error ?? `${a.useful_count} new evidence records · metered costs shown above`}</p>
             <small>Next normal attempt: {new Date(a.retry_after).toLocaleString()}</small>
           </div>
         ))}

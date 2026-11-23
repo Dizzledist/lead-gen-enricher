@@ -6,10 +6,18 @@ const thirdParty =
   /(?:web(?:site)?\s*(?:design|develop|host)|powered by|shipping provider|privacy (?:software|provider)|accessibility (?:provider|support)|cookie (?:provider|consent)|shopify|godaddy|wix\.com|squarespace|userway|accessibe)/i;
 const roles: Record<string, ResearchClaim['role']> = {
   owner: 'owner',
+  'co-owner': 'owner',
+  'co owner': 'owner',
   founder: 'owner',
   buyer: 'buyer',
   'purchasing manager': 'buyer',
   'general manager': 'manager',
+  'store manager': 'manager',
+  'business officer': 'officer',
+  president: 'officer',
+  director: 'officer',
+  secretary: 'officer',
+  treasurer: 'officer',
   manager: 'manager',
   'registered agent': 'registered_agent',
 };
@@ -72,6 +80,23 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
           : {}),
         emailBusinessConfidence:
           association === 'business' ? 80 : association === 'person' ? 75 : 35,
+        roleDetail: /\bco[- ]owner\b/i.test(excerpt)
+          ? 'co_owner'
+          : /\bgeneral manager\b/i.test(excerpt)
+            ? 'general_manager'
+            : /\bstore manager\b/i.test(excerpt)
+              ? 'store_manager'
+              : /\bpurchasing manager\b/i.test(excerpt)
+                ? 'purchasing_manager'
+                : role === 'officer'
+                  ? 'business_officer'
+                  : role === 'registered_agent'
+                    ? 'registered_agent'
+                    : role === 'owner'
+                      ? 'owner'
+                      : role === 'buyer'
+                        ? 'buyer'
+                        : 'unknown',
       }),
     );
   };
@@ -171,55 +196,57 @@ export function extractResearch(html: string, url: string, depth = 0): ResearchP
         text.slice(Math.max(0, match.index! - 60), match.index! + match[0].length + 60),
       );
   }
-  for (const match of text.matchAll(
-    /\b([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\s*[,|:–—-]\s*(Owner|Founder|Purchasing Manager|Buyer|General Manager|Manager|Registered Agent)\b/g,
-  ))
-    add(
-      'person',
-      match[1],
-      match[0],
-      'explicit-role',
-      match[0],
-      match[1],
-      roles[match[2].toLowerCase()],
-    );
-  for (const match of text.matchAll(
-    /\b(Owner|Founder|Purchasing Manager|Buyer|General Manager|Registered Agent)\s*:\s*([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\b/g,
-  ))
-    add(
-      'person',
-      match[2],
-      match[0],
-      'explicit-role',
-      match[0],
-      match[2],
-      roles[match[1].toLowerCase()],
-    );
+  const rolePatterns = [
+    {
+      expression:
+        /\b([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\s*[,|:??-]\s*(Co[- ](?:Owner|owner)|Owner|Founder|Purchasing Manager|Buyer|General Manager|Store Manager|Manager|Business Officer|President|Director|Secretary|Treasurer|Registered Agent)\b/g,
+      name: 1,
+      role: 2,
+    },
+    {
+      expression:
+        /\b(Co[- ](?:Owner|owner)|Owner|Founder|Purchasing Manager|Buyer|General Manager|Store Manager|Business Officer|President|Director|Secretary|Treasurer|Registered Agent)\s*:\s*([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\b/g,
+      name: 2,
+      role: 1,
+    },
+    {
+      expression:
+        /\b(owned(?: and operated)? by|owner is|general manager is|store manager is|purchasing manager is|buyer is)\s+([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\b/g,
+      name: 2,
+      role: 1,
+    },
+    {
+      expression:
+        /\b([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2}) is (?:the |a )?(co-owner|co owner|owner|founder|general manager|store manager|purchasing manager|buyer|business officer)\b/g,
+      name: 1,
+      role: 2,
+    },
+  ];
+  for (const pattern of rolePatterns)
+    for (const match of text.matchAll(pattern.expression)) {
+      const prefix = text.slice(Math.max(0, match.index! - 45), match.index),
+        suffix = text.slice(match.index! + match[0].length, match.index! + match[0].length + 25);
+      if (
+        /(?:not|formerly|former|previously|previous|retired|used to be|ex[- ])\s*(?:[-:]\s*)?$/i.test(
+          prefix,
+        ) ||
+        /^\s*\((?:former|retired|previous)/i.test(suffix)
+      )
+        continue;
+      const label = match[pattern.role].toLowerCase().replace(/ is$/, '');
+      const role = /^owned.*by$/.test(label) ? 'owner' : roles[label];
+      if (role)
+        add(
+          'person',
+          match[pattern.name],
+          match[0],
+          'explicit-role-statement',
+          match[0],
+          match[pattern.name],
+          role,
+        );
+    }
   const links: string[] = [];
-  for (const match of text.matchAll(
-    /\b(?:owned(?: and operated)? by|owner is|general manager is|purchasing manager is|buyer is)\s+([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2})\b/g,
-  )) {
-    const context = text.slice(Math.max(0, match.index! - 40), match.index!);
-    if (/(?:not|formerly|previously|used to be)\s*$/i.test(context)) continue;
-    const role = /purchasing manager|buyer is/.test(match[0])
-      ? 'buyer'
-      : /general manager/.test(match[0])
-        ? 'manager'
-        : 'owner';
-    add('person', match[1], match[0], 'explicit-role-statement', match[0], match[1], role);
-  }
-  for (const match of text.matchAll(
-    /\b([A-Z][a-z'-]+(?: [A-Z][a-z'-]+){1,2}) is (?:the |a |co-)?(owner|founder|general manager|purchasing manager|buyer)\b/g,
-  ))
-    add(
-      'person',
-      match[1],
-      match[0],
-      'explicit-role-statement',
-      match[0],
-      match[1],
-      roles[match[2]],
-    );
   $('a[href]').each((_i, e) => {
     try {
       const target = new URL($(e).attr('href')!, url);

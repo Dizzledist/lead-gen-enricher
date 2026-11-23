@@ -22,6 +22,11 @@ export async function researchWebsite(options: WebsiteOptions): Promise<WebsiteR
   const root = researchUrl(options.website),
     transport = options.transport ?? new ResearchHttp(),
     pages: ResearchPage[] = [...(options.cached ?? [])];
+  if (/(^|\.)(bbb\.org|facebook\.com|instagram\.com|linkedin\.com)$/i.test(root.hostname))
+    throw new SourceError(
+      'SOURCE_BLOCKED',
+      'This profile/directory source requires an authorized API or licensed import. Public indexing does not authorize automated collection.',
+    );
   const scopedUrl = (value: string, propose = true) => {
     try {
       return researchUrl(value, root.hostname);

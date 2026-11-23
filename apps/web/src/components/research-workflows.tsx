@@ -55,7 +55,12 @@ export function ResearchOptions({
     if (sources && value.maxRequests > sources.settings.maxRequestsPerJob)
       onChange({ ...value, maxRequests: sources.settings.maxRequestsPerJob });
   }, [sources, value, onChange]);
-  const selected = value.providers ?? sources?.settings.enabled ?? ['website', 'verification'];
+  const selected = (
+    value.providers ??
+    sources?.settings.enabled ?? ['website', 'verification']
+  ).filter(
+    (id) => !PAID_RESEARCH.has(id) || sources?.providers.some((p) => p.id === id && p.meteredReady),
+  );
   return (
     <fieldset className="unified-options" disabled={disabled}>
       <legend>Contact research settings</legend>
@@ -65,12 +70,13 @@ export function ResearchOptions({
         </p>
       )}
       <p className="muted">
-        Only enabled, configured public sources run. Unconfigured sources are skipped and reported.
-        No paid calls or outreach.
+        Enabled public sources and explicitly approved metered providers run within their limits.
+        Unconfigured sources remain visible as gaps. Outreach is disabled.
       </p>
       <div className="unified-source-options">
         {sources?.providers.map((p) => {
-          const available = p.enabled && p.configured && !PAID_RESEARCH.has(p.id);
+          const available =
+            p.enabled && p.configured && (!PAID_RESEARCH.has(p.id) || p.meteredReady);
           const checked =
             available &&
             selected.includes(p.id) &&
@@ -100,7 +106,9 @@ export function ResearchOptions({
                 {p.name}
                 <small>
                   {PAID_RESEARCH.has(p.id)
-                    ? 'Paid execution disabled'
+                    ? p.meteredReady
+                      ? 'Metered: bounded administrator approval'
+                      : 'Metered use requires configuration and approval'
                     : !p.enabled
                       ? 'Disabled in workspace'
                       : !p.configured
@@ -181,9 +189,9 @@ export function ResearchOptions({
           </label>
         ))}
         <label>
-          Maximum research spending
+          Public-source fee budget
           <input aria-label="Maximum research spending" value="$0.00" readOnly disabled />
-          <small>Paid providers remain disabled.</small>
+          <small>Metered limits require separate admin configuration and bounded approval.</small>
         </label>
       </div>
     </fieldset>
@@ -382,8 +390,15 @@ export function ResearchWorkflows({
                 })}
             </ol>
             <p className="muted">
-              {job.requests} new research operations · ${(job.cost_cents / 100).toFixed(2)} provider
-              fees. Syntax/MX checks do not prove deliverability.
+              {job.requests} new research operations · ${(job.cost_cents / 100).toFixed(2)} public
+              provider fees.{' '}
+              {!!job.counts.metered_reserved_cents && (
+                <>
+                  Metered reservations: ${(job.counts.metered_reserved_cents / 100).toFixed(2)};
+                  actual billing unconfirmed.{' '}
+                </>
+              )}
+              Syntax/MX checks do not prove deliverability.
             </p>
             {!!job.warnings.length && (
               <details>

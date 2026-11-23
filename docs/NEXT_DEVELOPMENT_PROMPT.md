@@ -1,3 +1,9 @@
+# Next phase after live research implementation
+
+Read LIVE_RESEARCH.md, PHASE_STATUS.md and DECISIONS.md. The SerpApi/Openmart clients, approval/reservation controls, Nevada source and NC authorized-file importers are implemented. The fifty-record metered pilot is blocked by missing credentials, as requested. Prior prompts below are preserved history.
+
+Configure reviewed provider accounts locally, supply a permitted current NC file, approve bounded metered use through the admin controls, then measure the prepared 25-NV/25-NC sample against its actual baseline. Reconcile vendor cost/quota and unconfirmed outcomes before a separately approved Openmart comparison. Validate real PostgreSQL/PostGIS/Redis, constrained roles, distributed races, restarts and outage recovery. Improve source-data indexing beyond 500 scoped records and hosted authentication/backup/retention before scale. Do not add outreach or purchase lists.
+
 # Next phase after contact recovery
 
 Read CONTACT_RECOVERY.md, PHASE_STATUS.md and DECISIONS.md first. Website correction/review and a historical Colorado API importer are now implemented. Prior prompts below are preserved history, not current missing-feature claims.

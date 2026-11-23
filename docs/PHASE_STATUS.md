@@ -1,4 +1,19 @@
-# Phase status - contact recovery and public research
+# Phase status - live research and state coverage
+
+## Current extension after ccf20db
+
+[The request](LIVE_RESEARCH_SPEC.md) is implemented on `feat/live-research-coverage`; [current implementation, validation and limits](LIVE_RESEARCH.md) supersede historical boundaries below.
+
+- **Implemented/fixture tested:** real SerpApi search/account and Openmart authenticated/async clients connected to existing tool-granted workers; admin enablement, checked quota, reviewed quote/credit ceiling, expiring scoped approvals, atomic reservation/cache ledger, cooldowns and uncertain-outcome holds. Keys alone never enable calls. Existing parent/child jobs, leases, fencing and outboxes remain authoritative. Pending Openmart work durably requeues without resubmitting a paid batch.
+- **Live validated:** Nevada's official November 9, 2026 tobacco-retailer PDF; 3,457 preserved raw rows, 50 normalized records imported in an isolated DB with cursors, and three strict name/address matches in the prepared Nevada sample. No owner, current license, store category or mailbox verification follows.
+- **Implemented/input required:** NC SOS/DOR authorized CSV/JSON imports with explicit field/state mapping, raw provenance, publication/status and officer/agent separation. No approved live bulk download/file was available; no restricted interface was bypassed. Colorado and the reusable 50-state catalog remain.
+- **Blocked by config:** the user chose no metered pilot while both API keys are absent. A real 25-NV/25-NC baseline is prepared; 36 lack a saved website, 43 lack any email candidate. **Zero metered calls; new-contact/recovery results not measured.** Do not claim a successful fifty-store live research pilot or an improvement over the prior zero-new-email baseline.
+- **Schema:** immutable additive 0014/0015, four forced-RLS/composite-tenant tables and aligned Drizzle mappings; 69 common tables. Public-source fees and metered reservation estimates/billing uncertainty are distinct in UI/API/export.
+- **Infrastructure unavailable:** PostgreSQL/PostGIS/Redis distributed tests remain unexecuted. Portable verification is separate. No outreach or model calls were added; other commercial transports remain disabled.
+
+Verification: **170 tests passed, one external infrastructure test skipped; all 11 browser scenarios passed.** Type checking, lint, formatting, fresh migration/seed/replay (69 tables) and the production build passed. The normal local app retains 172 real leads/eight labeled examples, with both metered providers disabled and no approvals or usage. See [LIVE_RESEARCH.md](LIVE_RESEARCH.md) for evidence and limits.
+
+## Prior contact recovery extension
 
 ## Current contact recovery extension
 

@@ -143,3 +143,14 @@ Migration `0012_contact_recovery.sql` adds four tenant tables, bringing common v
 Migration `0013_existing_lead_reviews.sql` is a data-only historical review backfill. It establishes each workspace's transaction-local RLS context, creates missing real website/category/email issues without rewriting existing decisions, and resets the context. It creates no contacts or provider usage. Both migrations are additive and must not be edited after application.
 
 Six recovery confidence values are derived independently: business identity, owner association, manager association, purchasing authority, person-email association and email deliverability. They do not collapse into store fit or imply mailbox verification. Candidate/source caches and correction fingerprints participate in existing fenced jobs; source observations remain immutable.
+
+## Live research additions
+
+Immutable additive migrations `0014_metered_research.sql` and `0015_state_source_snapshots.sql` add four forced-RLS tenant tables, bringing common validation to **69 tables**. Drizzle mappings are in `metered-schema.ts`. Existing public-provider zero-cost constraints remain; estimates and actual-billing uncertainty have a separate authoritative ledger. Earlier applied migrations are unchanged.
+
+- `metered_provider_settings`: disabled-by-default per-workspace source enablement, optimistic revision, cumulative lookup/money limits, reviewed quote/credit units, pacing, checked quota/usage, private credential fingerprint, safe last error and trusted updater. No key is stored here.
+- `metered_authorizations`: administrator, provider, selected-location or explicit workspace scope, quoted ceiling, request/money limits, expiry, revocation and approval note. Composite provider/workspace FK.
+- `metered_requests`: each durable reservation links authorization, job and location with composite tenant FKs; normalized cache/request keys, submitted/read-attempt provenance, safe query/result/external batch checkpoint, estimated ceiling, optional actual receipt cost, quota reservation, state and timestamps. In-flight/uncertain outcomes are not silently retried.
+- `public_record_snapshots`: original official URL, publication date, retrieval/cache times, SHA-256, source count, raw rows and source metadata. Normalized bounded datasets continue in the existing research dataset tables; identical source pages/files are idempotent.
+
+Pending Openmart polling uses the existing enrichment job `checkpoint.retryAfter` and queued state, with existing leases/outboxes and stage fences. Role detail remains source-backed claim evidence, while compatible contact role categories and independent confidence values remain. Contact timestamps and person/email verification stay separate. CSV retains `costCents` as public fees and adds its scope, metered reservations and billing state.

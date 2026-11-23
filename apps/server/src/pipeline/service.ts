@@ -25,6 +25,7 @@ type Parent = PipelineJob & {
     unconfigured: string[];
     selection: { scope: string; locationIds?: string[]; searchId?: string } | null;
     request?: unknown;
+    meteredPolicy?: unknown;
   };
 };
 type Target = {
@@ -247,6 +248,7 @@ async function reconcileOne(db: Database, w: string, id: string) {
             settings: p.config.settings,
             datasets,
             websiteCandidates,
+            ...(p.config.meteredPolicy ? { meteredPolicy: p.config.meteredPolicy } : {}),
             version: 2,
           });
           await tx.execute(
@@ -368,6 +370,12 @@ async function reconcileOne(db: Database, w: string, id: string) {
       counts.pending_reviews = recovery?.pending ?? 0;
       counts.websites_corrected = recovery?.corrected ?? 0;
       counts.usable_websites_recovered = recovery?.recovered ?? 0;
+      const [meteredUsage] = await rows<{ reserved: number; unreconciled: number }>(
+        tx,
+        sql`SELECT coalesce(sum(estimate_cents),0)::int AS reserved,count(*) FILTER(WHERE actual_cents IS NULL)::int AS unreconciled FROM metered_requests WHERE workspace_id=${w} AND job_id IN(SELECT enrichment_job_id FROM lead_research_targets WHERE workspace_id=${w} AND parent_id=${p.id})`,
+      );
+      counts.metered_reserved_cents = meteredUsage.reserved;
+      counts.metered_unreconciled = meteredUsage.unreconciled;
       const unfinished = targets.some(
         (t) =>
           t.state === 'pending' ||

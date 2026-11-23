@@ -1421,7 +1421,8 @@ function LeadEngine({
               <p className="inline-note">
                 Discovery only saves published listing fields. Full Enrichment automatically starts
                 permitted contact research. Saved customer status controls exclusion. Outreach
-                preparation and paid calls remain disabled.
+                preparation remains disabled. Metered research requires separate admin enablement,
+                checked quota and bounded approval.
               </p>
             </section>
             {error && (

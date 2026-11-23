@@ -20,10 +20,12 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `apps/server/src/discovery/test-fixtures.ts`
 - `apps/server/src/enrichment/coverage-service.ts`
 - `apps/server/src/enrichment/engine.ts`
+- `apps/server/src/enrichment/metered-service.ts`
 - `apps/server/src/enrichment/recovery-service.ts`
 - `apps/server/src/enrichment/recovery-store.ts`
 - `apps/server/src/enrichment/research-workflow.ts`
 - `apps/server/src/enrichment/service.ts`
+- `apps/server/src/enrichment/state-source-service.ts`
 - `apps/server/src/enrichment/store.ts`
 - `apps/server/src/enrichment/test-fixtures.ts`
 - `apps/server/src/enrichment/website-resolution.ts`
@@ -47,6 +49,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `apps/web/src/components/contact-recovery.tsx`
 - `apps/web/src/components/discovery-controls.tsx`
 - `apps/web/src/components/enrichment.tsx`
+- `apps/web/src/components/live-research.tsx`
 - `apps/web/src/components/research-sources.tsx`
 - `apps/web/src/components/research-workflows.tsx`
 - `apps/web/src/components/ui/button.tsx`
@@ -64,6 +67,8 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `docs/DECISIONS.md`
 - `docs/FILE_INDEX.md`
 - `docs/IMPLEMENTATION_ROADMAP.md`
+- `docs/LIVE_RESEARCH.md`
+- `docs/LIVE_RESEARCH_SPEC.md`
 - `docs/LIVE_VALIDATION.md`
 - `docs/NEXT_DEVELOPMENT_PROMPT.md`
 - `docs/PHASE2_SPEC.md`
@@ -84,6 +89,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `packages/core/package.json`
 - `packages/core/src/enrichment.ts`
 - `packages/core/src/index.ts`
+- `packages/core/src/metered-research.ts`
 - `packages/core/src/pipeline.ts`
 - `packages/core/src/recovery.ts`
 - `packages/core/src/research-coverage.ts`
@@ -100,11 +106,14 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `packages/db/migrations/0011_unified_lead_research.sql`
 - `packages/db/migrations/0012_contact_recovery.sql`
 - `packages/db/migrations/0013_existing_lead_reviews.sql`
+- `packages/db/migrations/0014_metered_research.sql`
+- `packages/db/migrations/0015_state_source_snapshots.sql`
 - `packages/db/package.json`
 - `packages/db/src/cli.ts`
 - `packages/db/src/discovery-schema.ts`
 - `packages/db/src/enrichment-schema.ts`
 - `packages/db/src/index.ts`
+- `packages/db/src/metered-schema.ts`
 - `packages/db/src/pipeline-schema.ts`
 - `packages/db/src/recovery-schema.ts`
 - `packages/db/src/research-coverage-schema.ts`
@@ -116,7 +125,9 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `packages/providers/src/geography.ts`
 - `packages/providers/src/http.ts`
 - `packages/providers/src/index.ts`
+- `packages/providers/src/metered-http.ts`
 - `packages/providers/src/normalize.ts`
+- `packages/providers/src/openmart.ts`
 - `packages/providers/src/osm.ts`
 - `packages/providers/src/overture-query.d.mts`
 - `packages/providers/src/overture-query.mjs`
@@ -130,6 +141,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `packages/providers/src/research-registry.ts`
 - `packages/providers/src/research-render.ts`
 - `packages/providers/src/research-search.ts`
+- `packages/providers/src/state-records.ts`
 - `packages/providers/src/types.ts`
 - `packages/providers/src/website-research.ts`
 - `playwright.config.ts`
@@ -138,6 +150,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `scripts/dev.mjs`
 - `scripts/enrichment-live.ts`
 - `scripts/live-discovery.ts`
+- `scripts/live-research-validation.ts`
 - `scripts/test-infrastructure.ts`
 - `tests/auth.test.ts`
 - `tests/contact-recovery.test.ts`
@@ -149,6 +162,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `tests/enrichment.test.ts`
 - `tests/infrastructure.test.ts`
 - `tests/integration.test.ts`
+- `tests/live-research.test.ts`
 - `tests/overture-native.test.ts`
 - `tests/pipeline.test.ts`
 - `tests/research-coverage-integration.test.ts`

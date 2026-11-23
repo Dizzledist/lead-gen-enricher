@@ -9,6 +9,7 @@ import {
 import { rows, scoped, sql, type Database } from '@businessos/db';
 import { BusinessService } from '../service';
 import { digest, researchAudit } from './store';
+import { availableMetered } from './metered-service';
 export async function storedResearchSettings(db: Database, workspaceId: string) {
   return scoped(db, workspaceId, async (tx) => {
     const [row] = await rows<{ settings: unknown; revision: number }>(
@@ -26,6 +27,7 @@ export class CoverageService {
   async settings(actor: string, workspaceId: string) {
     await this.business.authorize(actor, workspaceId);
     const stored = await storedResearchSettings(this.db, workspaceId);
+    const metered = await scoped(this.db, workspaceId, (tx) => availableMetered(tx, workspaceId));
     const counts = await scoped(this.db, workspaceId, (tx) =>
       rows<{ provider: string; count: number }>(
         tx,
@@ -37,10 +39,12 @@ export class CoverageService {
       providers: providerDefinitions.map((p) => ({
         ...p,
         enabled: stored.settings.enabled.includes(p.id),
+        meteredReady: metered.some((m) => m.provider === p.id),
         configured:
           p.id === 'website' ||
           p.id === 'verification' ||
-          counts.some((c) => c.provider === p.id && c.count > 0),
+          counts.some((c) => c.provider === p.id && c.count > 0) ||
+          metered.some((m) => m.provider === p.id),
         credentialsConfigured:
           !!process.env[
             (
@@ -61,7 +65,17 @@ export class CoverageService {
     const v = z
       .object({ settings: ResearchSettings, revision: z.number().int().min(0) })
       .parse(input);
-    if (v.settings.enabled.some((id) => PAID_RESEARCH.has(id)))
+    const enabledMetered = await scoped(this.db, workspaceId, (tx) =>
+      rows<{ provider: string }>(
+        tx,
+        sql`SELECT provider FROM metered_provider_settings WHERE workspace_id=${workspaceId} AND enabled=true`,
+      ),
+    );
+    if (
+      v.settings.enabled.some(
+        (id) => PAID_RESEARCH.has(id) && !enabledMetered.some((m) => m.provider === id),
+      )
+    )
       throw new AppError(
         'PAID_EXECUTION_DISABLED',
         'Paid search and commercial calls remain disabled in Phase 4. Credentials or settings cannot enable them.',

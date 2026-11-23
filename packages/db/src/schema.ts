@@ -133,3 +133,4 @@ export * from './research-coverage-schema';
 
 export * from './pipeline-schema';
 export * from './recovery-schema';
+export * from './metered-schema';

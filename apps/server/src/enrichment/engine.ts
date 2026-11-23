@@ -36,11 +36,13 @@ import {
 } from './research-workflow';
 import { resolveBusinessWebsite, supportedWebsiteClaims } from './website-resolution';
 import { queueLeadReview } from './recovery-store';
+import { MeteredService } from './metered-service';
 export type EnrichmentRuntime = {
   website: (options: WebsiteOptions) => Promise<WebsiteResult>;
   verify: (email: string, signal: AbortSignal) => Promise<EmailCheck>;
   fixtures?: boolean;
   search?: SearchApi;
+  metered?: MeteredService;
 };
 export const enrichmentRuntime = (): EnrichmentRuntime => ({
   website: researchWebsite,
@@ -136,7 +138,7 @@ export async function runEnrichmentBatch(
   const candidates = await scoped(db, workspaceId, (tx) =>
     rows<{ id: string }>(
       tx,
-      sql`SELECT j.id FROM enrichment_jobs j JOIN enrichment_batches b ON b.id=j.batch_id AND b.workspace_id=j.workspace_id WHERE j.workspace_id=${workspaceId} AND j.batch_id=${batchId} AND b.state='running' AND (j.state='queued' OR (j.state='running' AND j.lease_until<now())) ORDER BY EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.location_id=j.location_id AND c.review_status<>'rejected' AND e.review_status<>'rejected'),j.created_at,j.id`,
+      sql`SELECT j.id FROM enrichment_jobs j JOIN enrichment_batches b ON b.id=j.batch_id AND b.workspace_id=j.workspace_id WHERE j.workspace_id=${workspaceId} AND j.batch_id=${batchId} AND b.state='running' AND ((j.state='queued' AND (j.checkpoint->>'retryAfter' IS NULL OR (j.checkpoint->>'retryAfter')::timestamptz<=now())) OR (j.state='running' AND j.lease_until<now())) ORDER BY EXISTS(SELECT 1 FROM contacts c JOIN contact_emails e ON e.contact_id=c.id AND e.workspace_id=c.workspace_id WHERE c.workspace_id=${workspaceId} AND c.location_id=j.location_id AND c.review_status<>'rejected' AND e.review_status<>'rejected'),j.created_at,j.id`,
     ),
   );
   for (const candidate of candidates)
@@ -193,7 +195,7 @@ export async function runEnrichmentLead(
     );
     const [candidate] = await rows<Job>(
       tx,
-      sql`SELECT j.*,b.config,b.mode,b.execution_id FROM enrichment_jobs j JOIN enrichment_batches b ON b.id=j.batch_id AND b.workspace_id=j.workspace_id WHERE j.workspace_id=${workspaceId} AND j.id=${id} AND b.state='running' AND (j.state='queued' OR (j.state='running' AND j.lease_until<now())) FOR UPDATE OF j`,
+      sql`SELECT j.*,b.config,b.mode,b.execution_id FROM enrichment_jobs j JOIN enrichment_batches b ON b.id=j.batch_id AND b.workspace_id=j.workspace_id WHERE j.workspace_id=${workspaceId} AND j.id=${id} AND b.state='running' AND ((j.state='queued' AND (j.checkpoint->>'retryAfter' IS NULL OR (j.checkpoint->>'retryAfter')::timestamptz<=now())) OR (j.state='running' AND j.lease_until<now())) FOR UPDATE OF j`,
     );
     if (!candidate) return;
     const key = 'research-lead:' + workspaceId + ':' + candidate.location_id;
@@ -358,11 +360,15 @@ export async function runEnrichmentLead(
       grant: (agent, tool) => enrichmentGrants(db, workspaceId, agent, tool),
       website: runtime.website,
       beforeRequest,
-      search: runtime.search,
+      search: location.is_example ? runtime.search : undefined,
+      commercial: (context) => (runtime.metered ?? new MeteredService(db)).openmart(context),
       fixtures: runtime.fixtures,
       requestedFields: job.config.requestedFields,
       phoneChecks: job.config.phoneChecks,
+      pendingProviders: [],
     };
+    if (!location.is_example && job.config.providers.includes('search'))
+      context.search = (runtime.metered ?? new MeteredService(db)).search(context);
     const websiteIndex = ordered.indexOf('website');
     if (job.mode !== 'verify')
       await processResearchStages(
@@ -831,17 +837,32 @@ export async function runEnrichmentLead(
             key: 'website-failure-' + fingerprint,
           });
       }
+      const waiting = !!context.pendingProviders?.length;
+      const checkpoint = waiting
+        ? {
+            completed: false,
+            pendingProviders: context.pendingProviders,
+            retryAfter: new Date(Date.now() + 15000).toISOString(),
+          }
+        : { completed: true };
       await tx.execute(
-        sql`UPDATE enrichment_jobs SET state=${state},stage='finished',providers_checked=${JSON.stringify(attemptedProviders)}::jsonb,checkpoint='{"completed":true}'::jsonb,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id} AND lease_token=${token}`,
+        sql`UPDATE enrichment_jobs SET state=${waiting ? 'queued' : state},stage=${waiting ? 'enriching' : 'finished'},providers_checked=${JSON.stringify(attemptedProviders)}::jsonb,checkpoint=${JSON.stringify(checkpoint)}::jsonb,lease_token=NULL,lease_until=NULL,updated_at=now() WHERE workspace_id=${workspaceId} AND id=${id} AND lease_token=${token}`,
       );
       await tx.execute(
-        sql`UPDATE agent_runs SET state=${state},output=${JSON.stringify({ websiteState, emailsChecked: emails.length, conflicting })}::jsonb,finished_at=now() WHERE workspace_id=${workspaceId} AND id=${token}`,
+        sql`UPDATE agent_runs SET state=${waiting ? 'completed' : state},output=${JSON.stringify({ websiteState, emailsChecked: emails.length, conflicting, pendingProviders: context.pendingProviders })}::jsonb,finished_at=now() WHERE workspace_id=${workspaceId} AND id=${token}`,
       );
-      await researchAudit(tx, workspaceId, 'dizzle-enrichment', 'enrichment.finished', id, {
-        state,
-        websiteState,
-        classification,
-      });
+      await researchAudit(
+        tx,
+        workspaceId,
+        'dizzle-enrichment',
+        waiting ? 'enrichment.awaiting_provider' : 'enrichment.finished',
+        id,
+        {
+          state,
+          websiteState,
+          classification,
+        },
+      );
     });
   } catch (error) {
     if (!signal.aborted)

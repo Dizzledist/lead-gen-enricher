@@ -524,3 +524,48 @@ test('reviews a website correction, queues missing-field recovery and keeps paid
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('keeps live research blocked without credentials and exposes official-source controls', async ({
+  page,
+}) => {
+  await page.goto('/workspaces/dizzle/enrichment');
+  await page.getByText('Live research providers & approvals', { exact: true }).click();
+  const panel = page
+    .locator('details')
+    .filter({
+      has: page.locator('summary').filter({ hasText: 'Live research providers & approvals' }),
+    })
+    .first();
+  await expect(panel).toContainText('BLOCKED BY CONFIG');
+  await page.getByLabel('Live provider request limit', { exact: true }).fill('10');
+  await page.getByLabel('Live provider budget (cents)', { exact: true }).fill('20');
+  await page.getByLabel('Live provider quoted request cents', { exact: true }).fill('2');
+  await page.getByLabel('Live provider quota units', { exact: true }).fill('1');
+  await panel
+    .getByRole('checkbox', {
+      name: 'I reviewed API access terms and the provider quote/credit units.',
+      exact: true,
+    })
+    .check();
+  await expect(page.getByLabel('Enable live research provider', { exact: true })).not.toBeChecked();
+  await page.getByRole('button', { name: 'Save live provider settings', exact: true }).click();
+  await expect(panel).toContainText('Provider settings saved.');
+  await page.getByRole('button', { name: 'Test Connection', exact: true }).click();
+  await expect(panel.getByRole('alert')).toContainText('absent');
+  await page.getByText('Approve a bounded metered pilot', { exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Approve metered pilot', exact: true }),
+  ).toBeDisabled();
+  const status = await (await page.request.get('/api/workspaces/dizzle/metered-providers')).json();
+  expect(status.usage).toHaveLength(0);
+  expect(
+    status.providers.find((p: { provider: string }) => p.provider === 'search').settings.enabled,
+  ).toBe(false);
+  await page.getByText('Nevada & North Carolina official records', { exact: true }).click();
+  await page.getByLabel('Official state source', { exact: true }).selectOption('nc-sos-authorized');
+  await expect(page.getByLabel('NC official source URL', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('NC column registeredAgent', { exact: true })).toBeVisible();
+  await page.screenshot({ path: 'artifacts/live-research-admin.png', fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

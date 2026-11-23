@@ -3,6 +3,8 @@ import { z } from 'zod';
 import {
   DatasetRecord,
   ResearchClaim,
+  ResearchPage as ResearchPageSchema,
+  classifyResearchFailure,
   fieldCoverage,
   matchBusiness,
   type ProviderId,
@@ -16,13 +18,19 @@ import {
   researchQueries,
   corroborateSearchPage,
   SearchHit,
+  SourceError,
   type SearchApi,
   type WebsiteOptions,
 } from '@businessos/providers';
 import { rows, scoped, sql, type Database, type Executor } from '@businessos/db';
-import { researchWithHarness, ClaimOutput } from '../../../../packages/agents/src/enrichment';
+import {
+  researchWithHarness,
+  ClaimOutput,
+  WebsiteOutput,
+} from '../../../../packages/agents/src/enrichment';
 import { type AgentDefinition } from '@businessos/agents';
 import { digest, persistClaims, savePage } from './store';
+import { availableMetered } from './metered-service';
 export type ResearchLocation = BusinessMatchInput & {
   id: string;
   company_id: string;
@@ -42,9 +50,11 @@ export type StageContext = {
   ) => Promise<{ pages: ResearchPage[]; requests: number; limited: boolean; remaining: string[] }>;
   beforeRequest: (host: string) => Promise<void>;
   search?: SearchApi;
+  commercial?: (context: StageContext) => Promise<ResearchClaim[]>;
   fixtures?: boolean;
   requestedFields?: string[];
   phoneChecks?: boolean;
+  pendingProviders?: string[];
 };
 export async function resolvedFields(
   tx: Executor,
@@ -113,10 +123,30 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
     if (['website', 'verification'].includes(provider) || !settings.enabled.includes(provider))
       continue;
     signal.throwIfAborted();
+    const finished = await scoped(db, workspaceId, (tx) =>
+      rows(
+        tx,
+        sql`SELECT id FROM research_provider_runs WHERE workspace_id=${workspaceId} AND job_id=${jobId} AND provider=${provider} AND state IN('success','cached','unconfigured','disabled') LIMIT 1`,
+      ),
+    );
+    if (finished.length) continue;
     const resolved = await scoped(db, workspaceId, (tx) =>
       resolvedFields(tx, workspaceId, location.id, settings),
     );
-    if (resolved.business_email && resolved.owner && resolved.buyer && resolved.owner_email)
+    const goals = ctx.requestedFields ?? [
+      'business_email',
+      'owner',
+      'manager',
+      'buyer',
+      'owner_email',
+    ];
+    if (
+      goals.every(
+        (field) =>
+          Boolean(resolved[field as keyof typeof resolved]) &&
+          !(field === 'owner' && resolved.conflicting),
+      )
+    )
       continue;
     const records = await scoped(db, workspaceId, (tx) =>
       rows<{ id: string; record: unknown; content_hash: string }>(
@@ -128,6 +158,11 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
         provider,
         location,
         inputs: records.map((r) => r.content_hash),
+        goals:
+          provider === 'search' || provider === 'openmart'
+            ? goals.filter((field) => !resolved[field as keyof typeof resolved])
+            : undefined,
+        knownPeople: provider === 'search' ? resolved.people.map((p) => p.name).sort() : undefined,
         version: 1,
       }),
       runId = randomUUID();
@@ -158,9 +193,10 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
         claims = cached.result.claims ?? [];
         state = cached.status === 'success' ? 'cached' : cached.status;
       } else if (provider === 'search') {
-        if (!ctx.search || !ctx.fixtures || !location.is_example) state = 'disabled';
+        if (!ctx.search || (location.is_example && !ctx.fixtures)) state = 'disabled';
         else {
           const grant = await ctx.grant('dizzle-search', 'research.search');
+          const websiteGrant = await ctx.grant('dizzle-website', 'research.website');
           const input = {
             workspaceId,
             locationId: location.id,
@@ -203,7 +239,7 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
                 { locationId: location.id, query },
                 z.array(SearchHit).max(100),
                 async () => {
-                  await ctx.beforeRequest('serpapi.com');
+                  if (ctx.fixtures && !ctx.search!.metered) await ctx.beforeRequest('serpapi.com');
                   return ctx.search!.search(query, signal);
                 },
                 grant,
@@ -223,14 +259,53 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
             0,
             settings.maxResults,
           )) {
-            const pageResult = await ctx.website({
-              website: hit.url,
-              maxPages: 2,
-              signal,
-              beforeRequest: ctx.beforeRequest,
-              allowRendering: settings.allowRendering,
-              maxRetries: settings.maxRetries,
-            });
+            let pageResult;
+            try {
+              pageResult = await researchWithHarness(
+                'research.website',
+                { locationId: location.id, website: hit.url },
+                WebsiteOutput,
+                () =>
+                  ctx.website({
+                    website: hit.url,
+                    maxPages: 2,
+                    signal,
+                    beforeRequest: ctx.beforeRequest,
+                    allowRendering: settings.allowRendering,
+                    maxRetries: settings.maxRetries,
+                  }),
+                websiteGrant,
+                workspaceId,
+                signal,
+              );
+            } catch (error) {
+              signal.throwIfAborted();
+              if (!(error instanceof SourceError)) throw error;
+              const diagnostic = classifyResearchFailure(error);
+              pageResult = {
+                pages: [
+                  ResearchPageSchema.parse({
+                    url: hit.url,
+                    title: hit.title,
+                    status: /SOURCE_BLOCKED|ROBOTS|TERMS|ACCESS/.test(diagnostic.code)
+                      ? 'restricted'
+                      : 'failed',
+                    error: diagnostic.code + ': ' + diagnostic.message,
+                    retrievedAt: new Date().toISOString(),
+                    hash: '',
+                    claims: [],
+                    links: [],
+                    depth: 0,
+                    bytes: 0,
+                    failureCategory: diagnostic.category,
+                    retryEligible: diagnostic.retryable,
+                  }),
+                ],
+                requests: 0,
+                limited: false,
+                remaining: [],
+              };
+            }
             reviewed++;
             for (const page of pageResult.pages) {
               await scoped(db, workspaceId, async (tx) => {
@@ -251,8 +326,14 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
                     provider: 'search',
                     businessConfidence: matched.confidence,
                     personConfidence: matched.matched
-                      ? c.personConfidence
+                      ? c.person && c.roleConfidence >= 80
+                        ? Math.max(85, c.personConfidence)
+                        : c.personConfidence
                       : Math.min(55, c.personConfidence),
+                    roleConfidence:
+                      matched.matched && c.person && c.roleConfidence >= 80
+                        ? Math.max(85, c.roleConfidence)
+                        : c.roleConfidence,
                     association: matched.matched ? c.association : 'unconfirmed',
                     method: 'search-supported-page/' + c.method,
                   }),
@@ -261,6 +342,21 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
             }
           }
         }
+      } else if (
+        provider === 'openmart' &&
+        ctx.commercial &&
+        (!location.is_example || ctx.fixtures)
+      ) {
+        const grant = await ctx.grant('dizzle-identity', 'research.identity');
+        claims = await researchWithHarness(
+          'research.identity',
+          { locationId: location.id, provider },
+          ClaimOutput,
+          () => ctx.commercial!(ctx),
+          grant,
+          workspaceId,
+          signal,
+        );
       } else if (['identity', 'licensing', 'directory', 'profile'].includes(provider)) {
         if (!records.length) state = 'unconfigured';
         else {
@@ -329,10 +425,13 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
       });
     } catch (error) {
       signal.throwIfAborted();
+      const pending =
+        error instanceof Error && 'code' in error && error.code === 'PROVIDER_PENDING';
+      if (pending) ctx.pendingProviders?.push(provider);
       await scoped(db, workspaceId, async (tx) => {
         await ctx.active(tx);
         await tx.execute(
-          sql`UPDATE research_provider_runs SET state='failed',error=${JSON.stringify({ message: error instanceof Error ? error.message : 'Provider failed' })}::jsonb,finished_at=now() WHERE workspace_id=${workspaceId} AND job_id=${jobId} AND provider=${provider} AND input_hash=${hash}`,
+          sql`UPDATE research_provider_runs SET state=${pending ? 'pending' : 'failed'},error=${JSON.stringify({ message: error instanceof Error ? error.message : 'Provider failed' })}::jsonb,finished_at=now() WHERE workspace_id=${workspaceId} AND job_id=${jobId} AND provider=${provider} AND input_hash=${hash}`,
         );
       });
     }
@@ -360,6 +459,13 @@ export async function coverageFields(
     tx,
     sql`SELECT d.provider,count(*)::int AS count FROM research_dataset_records r JOIN research_datasets d ON d.id=r.dataset_id AND d.workspace_id=r.workspace_id WHERE r.workspace_id=${workspaceId} AND r.state=(SELECT state FROM store_locations WHERE workspace_id=${workspaceId} AND id=${locationId}) AND coalesce(r.record->>'isExample','false')=(SELECT is_example::text FROM store_locations WHERE workspace_id=${workspaceId} AND id=${locationId}) GROUP BY d.provider`,
   );
+  const metered = await availableMetered(tx, workspaceId);
+  const origin = await rows<{ is_example: boolean }>(
+    tx,
+    sql`SELECT is_example FROM store_locations WHERE workspace_id=${workspaceId} AND id=${locationId}`,
+  );
+  if (!origin[0]?.is_example)
+    available.push(...metered.map((p) => ({ provider: p.provider, count: 1 })));
   const fields: Record<string, unknown> = {};
   for (const field of ['business_email', 'owner', 'manager', 'buyer', 'owner_email'] as const) {
     const applicable = providerDefinitions.filter(

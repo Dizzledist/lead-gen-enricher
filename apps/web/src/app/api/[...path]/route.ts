@@ -20,7 +20,9 @@ async function proxy(req: NextRequest) {
     if (
       input &&
       Buffer.byteLength(input) >
-        (req.nextUrl.pathname.endsWith('/research-import') ? 524288 : 32768)
+        (['/research-import', '/state-records'].some((path) => req.nextUrl.pathname.endsWith(path))
+          ? 524288
+          : 32768)
     )
       return NextResponse.json({ error: { message: 'Request too large.' } }, { status: 413 });
     const response = await fetch(destination, {
@@ -33,7 +35,7 @@ async function proxy(req: NextRequest) {
       },
       body: input,
       cache: 'no-store',
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(req.nextUrl.pathname.endsWith('/state-records') ? 60000 : 20000),
     });
     return new Response(response.body, {
       status: response.status,

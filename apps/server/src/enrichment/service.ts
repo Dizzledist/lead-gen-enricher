@@ -16,6 +16,7 @@ import { rows, scoped, sql, type Database, type Executor } from '@businessos/db'
 import { BusinessService } from '../service';
 import { researchAudit } from './store';
 import { storedResearchSettings } from './coverage-service';
+import { availableMetered } from './metered-service';
 export class EnrichmentService {
   private business: BusinessService;
   constructor(private db: Database) {
@@ -30,13 +31,23 @@ export class EnrichmentService {
       config.providers = saved.settings.enabled.filter(
         (id) => !config.sourceSelection || config.sourceSelection.includes(id),
       );
-    if (config.providers.some((id) => PAID_RESEARCH.has(id)))
+    const metered = await scoped(this.db, workspaceId, (tx) => availableMetered(tx, workspaceId));
+    if (
+      !config.fullResearch &&
+      config.providers.some(
+        (id) => PAID_RESEARCH.has(id) && !metered.some((m) => m.provider === id),
+      )
+    )
       throw new AppError(
         'PAID_EXECUTION_DISABLED',
         'Live paid research is disabled in this phase.',
         422,
       );
-    config.providers = config.providers.filter((id) => saved.settings.enabled.includes(id));
+    config.providers = config.providers.filter(
+      (id) =>
+        saved.settings.enabled.includes(id) &&
+        (!PAID_RESEARCH.has(id) || metered.some((m) => m.provider === id)),
+    );
     config.maxRequests = Math.min(config.maxRequests, saved.settings.maxRequestsPerJob);
     if (!key || key.length > 150)
       throw new AppError('IDEMPOTENCY_REQUIRED', 'Provide an idempotency key.');
@@ -85,7 +96,7 @@ export class EnrichmentService {
       const summary = await this.summary(tx, workspaceId);
       const all = await rows<EnrichmentLead & { full_count: number }>(
         tx,
-        sql`WITH records AS (SELECT l.id,l.name,l.city,l.state,l.address,l.category,l.website,l.phone,CASE WHEN EXISTS(SELECT 1 FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=l.id AND e.email=l.email AND e.review_status='rejected') THEN NULL ELSE l.email END AS email,l.is_example,coalesce(p.status,'pending') AS status,p.last_researched,coalesce(p.fields,'{}'::jsonb) AS fields,coalesce(p.classification,'Unverified business email') AS classification,coalesce(p.cost_cents,0) AS cost_cents,
+        sql`WITH records AS (SELECT l.id,l.name,l.city,l.state,l.address,l.category,l.website,l.phone,CASE WHEN EXISTS(SELECT 1 FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=l.id AND e.email=l.email AND e.review_status='rejected') THEN NULL ELSE l.email END AS email,l.is_example,coalesce(p.status,'pending') AS status,p.last_researched,coalesce(p.fields,'{}'::jsonb) AS fields,coalesce(p.classification,'Unverified business email') AS classification,coalesce(p.cost_cents,0) AS cost_cents,(SELECT coalesce(sum(m.estimate_cents),0)::int FROM metered_requests m WHERE m.workspace_id=${workspaceId} AND m.location_id=l.id) AS metered_reserved_cents,(SELECT CASE WHEN count(*)=0 THEN 'No metered requests' WHEN count(*) FILTER(WHERE actual_cents IS NULL)>0 THEN 'Actual billing unconfirmed' ELSE 'Provider receipts recorded' END FROM metered_requests m WHERE m.workspace_id=${workspaceId} AND m.location_id=l.id) AS metered_billing_status,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id',e.id,'email',e.email,'kind',e.kind,'association',e.association,'verification_status',e.verification_status,'verified_at',e.verified_at,'source_url',e.source_url,'person_name',c.name,'role',c.role,'business_confidence',e.business_confidence,'person_confidence',e.person_confidence,'role_confidence',c.role_confidence,'email_business_confidence',e.email_business_confidence,'contact_confidence',e.contact_confidence,'deliverability',e.deliverability,'review_status',e.review_status)) FROM contact_emails e JOIN contacts c ON c.id=e.contact_id AND c.workspace_id=e.workspace_id WHERE e.workspace_id=${workspaceId} AND c.location_id=l.id AND e.review_status<>'rejected' AND c.review_status<>'rejected'),'[]'::jsonb) AS emails,
     coalesce((SELECT jsonb_agg(jsonb_build_object('id',c.id,'name',c.name,'role',c.role,'identity_confidence',c.identity_confidence,'evidence',c.evidence,'review_status',c.review_status)) FROM contacts c WHERE c.workspace_id=${workspaceId} AND c.location_id=l.id AND c.name IS NOT NULL AND c.review_status<>'rejected'),'[]'::jsonb) AS people,
     coalesce((SELECT jsonb_agg(jsonb_build_object('number',ph.number,'classification',ph.classification,'verification_status',ph.verification_status)) FROM contact_phones ph JOIN contacts c ON c.id=ph.contact_id AND c.workspace_id=ph.workspace_id WHERE ph.workspace_id=${workspaceId} AND c.location_id=l.id AND c.review_status<>'rejected'),'[]'::jsonb) AS phones,
@@ -273,7 +284,10 @@ export async function createEnrichmentBatch(
   key: string,
 ) {
   const config = EnrichmentRequest.parse(input);
-  if (config.providers.some((id) => PAID_RESEARCH.has(id)))
+  const metered = await availableMetered(tx, workspaceId);
+  if (
+    config.providers.some((id) => PAID_RESEARCH.has(id) && !metered.some((p) => p.provider === id))
+  )
     throw new AppError('PAID_EXECUTION_DISABLED', 'Paid execution remains disabled.', 403);
   const [workspace] = await rows<{ enabled_modules: string[] }>(
     tx,

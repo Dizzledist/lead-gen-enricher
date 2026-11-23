@@ -377,3 +377,4 @@ export type Snapshot = {
 };
 export * from './enrichment';
 export * from './research-coverage';
+export * from './metered-research';

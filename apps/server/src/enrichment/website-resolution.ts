@@ -183,54 +183,76 @@ export async function resolveBusinessWebsite(
         true,
       );
     }
-  // Paid transport remains unavailable. Fixture injection exercises the complete query/proof path.
-  let searches = 0;
-  if (!currentProof.supported && ctx.search && ctx.fixtures && location.is_example) {
-    const grant = await ctx.grant('dizzle-search', 'research.search');
-    for (const query of researchQueries({
-      ...location,
-      workspaceId: w,
-      locationId: location.id,
-      missingFields: ['website', 'business_email'],
-      inputHash: hash,
-      budgetCents: 0,
-    }).slice(0, ctx.settings.maxSearches)) {
-      const qh = digest({ query, provider: 'search-query', version: 2 }),
-        [cached] = await scoped(db, w, (tx) =>
-          rows<{ result: { hits: SearchHit[] } }>(
-            tx,
-            sql`SELECT result FROM research_attempts WHERE workspace_id=${w} AND location_id=${location.id} AND provider='search-query' AND input_hash=${qh} AND retry_after>now()`,
-          ),
-        );
-      let hits = cached?.result.hits;
-      if (!hits) {
-        await ctx.beforeRequest('serpapi.com');
-        searches++;
-        hits = await researchWithHarness(
-          'research.search',
-          { locationId: location.id, query },
-          SearchHit.array().max(100),
-          () => ctx.search!.search(query, signal),
-          grant,
-          w,
-          signal,
-        );
-        await scoped(db, w, async (tx) => {
-          await ctx.active(tx);
-          await tx.execute(
-            sql`INSERT INTO research_attempts(id,workspace_id,location_id,provider,input_hash,status,result) VALUES(${randomUUID()},${w},${location.id},'search-query',${qh},'success',${JSON.stringify({ query, hits })}::jsonb) ON CONFLICT DO NOTHING`,
-          );
-        });
-      }
-      for (const hit of hits.slice(0, ctx.settings.maxResults))
-        add(hit.url, hit.url, 'search-index');
-    }
-  }
   const blocked = current.pages.some(
     (p) =>
       /ROBOTS_|TERMS_|ACCESS_RESTRICTED|SOURCE_BLOCKED/.test(p.error ?? '') ||
       ['robots_restriction', 'access_challenge'].includes(p.failureCategory ?? ''),
   );
+  // Search uses the same grant and durable metered reservation as contact research.
+  let searches = 0;
+  if (!blocked && !currentProof.supported && ctx.search && (!location.is_example || ctx.fixtures)) {
+    try {
+      const grant = await ctx.grant('dizzle-search', 'research.search');
+      for (const query of researchQueries({
+        ...location,
+        workspaceId: w,
+        locationId: location.id,
+        missingFields: ['website', 'business_email'],
+        inputHash: hash,
+        budgetCents: 0,
+      }).slice(0, ctx.settings.maxSearches)) {
+        const qh = digest({ query, provider: 'search-query', version: 2 }),
+          [cached] = await scoped(db, w, (tx) =>
+            rows<{ result: { hits: SearchHit[] } }>(
+              tx,
+              sql`SELECT result FROM research_attempts WHERE workspace_id=${w} AND location_id=${location.id} AND provider='search-query' AND input_hash=${qh} AND retry_after>now()`,
+            ),
+          );
+        let hits = cached?.result.hits;
+        if (!hits) {
+          if (ctx.fixtures && !ctx.search.metered) await ctx.beforeRequest('serpapi.com');
+          searches++;
+          hits = await researchWithHarness(
+            'research.search',
+            { locationId: location.id, query },
+            SearchHit.array().max(100),
+            () => ctx.search!.search(query, signal),
+            grant,
+            w,
+            signal,
+          );
+          await scoped(db, w, async (tx) => {
+            await ctx.active(tx);
+            await tx.execute(
+              sql`INSERT INTO research_attempts(id,workspace_id,location_id,provider,input_hash,status,result) VALUES(${randomUUID()},${w},${location.id},'search-query',${qh},'success',${JSON.stringify({ query, hits })}::jsonb) ON CONFLICT DO NOTHING`,
+            );
+          });
+        }
+        for (const hit of hits.slice(0, ctx.settings.maxResults))
+          add(hit.url, hit.url, 'search-index');
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      if (
+        error instanceof AppError &&
+        ['TOOL_FORBIDDEN', 'LEASE_LOST', 'WORKSPACE_FORBIDDEN'].includes(error.code)
+      )
+        throw error;
+      await scoped(db, w, async (tx) => {
+        await ctx.active(tx);
+        await queueLeadReview(tx, w, location.id, 'evidence', {
+          sourceUrl: 'https://serpapi.com/search-api',
+          key: 'website-search-' + hash,
+          evidence: {
+            provider: 'search',
+            reason:
+              'Website search did not complete; independent source candidates remain eligible.',
+            error: error instanceof Error ? error.message : 'Search provider failed',
+          },
+        });
+      });
+    }
+  }
   let corrected = 0,
     recovered = 0,
     proposed = 0,

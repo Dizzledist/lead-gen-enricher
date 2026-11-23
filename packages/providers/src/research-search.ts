@@ -11,7 +11,8 @@ import {
   type ProviderInput,
   type SearchResearchProvider,
 } from './research-providers';
-import { ResearchHttp, researchUrl } from './research-http';
+import { researchUrl } from './research-http';
+import { MeteredHttp, type MeteredTransport } from './metered-http';
 export const SearchHit = z.object({
   url: z
     .string()
@@ -26,47 +27,69 @@ export const SearchHit = z.object({
 export type SearchHit = z.infer<typeof SearchHit>;
 export function researchQueries(input: ProviderInput & { address?: string; role?: string }) {
   const name = '"' + input.name.replaceAll('"', '') + '"',
-    place = [input.city, input.state].filter(Boolean).join(' '),
+    place = [input.city, input.state].filter(Boolean).join(' ');
+  let domain: string | null = null;
+  try {
     domain = input.website ? new URL(input.website).hostname : null;
-  return [
-    ...new Set(
-      [
-        `${name} ${place}`,
-        ...(input.missingFields.includes('website')
-          ? [
-              `${name} ${place} official website`,
-              ...(input.address ? [`${name} "${input.address}" ${place}`] : []),
-            ]
-          : []),
-        ...(input.missingFields.includes('legal_identity')
-          ? [`${name} ${place} legal business registered entity`]
-          : []),
-        ...(input.missingFields.includes('profile')
-          ? [`${name} ${place} official business profile`]
-          : []),
-        ...[
-          ...(input.missingFields.includes('owner') ? ['owner', 'founder', 'legal entity'] : []),
-          ...(input.missingFields.includes('buyer')
-            ? ['purchasing manager', 'supplier contact', 'vendor inquiries']
-            : []),
-          ...(input.missingFields.includes('business_email') ? ['email', 'contact', 'Gmail'] : []),
-          'manager',
-        ].map((q) => `${name} ${place} ${q}`),
-        ...(domain ? [`site:${domain} email`] : []),
-        ...(input.phone ? [`${name} "${input.phone}"`] : []),
-        ...(input.address ? [`${name} "${input.address}"`] : []),
-        ...(input.personName
-          ? [
-              `"${input.personName}" ${name}`,
-              `"${input.personName}" ${place}`,
-              `"${input.personName}" ${domain ?? ''} ${input.role ?? ''}`,
-            ]
-          : []),
-      ].map((q) => q.replace(/\s+/g, ' ').trim()),
-    ),
-  ];
+  } catch {
+    /* Invalid stored URL is a recovery gap. */
+  }
+  const has = (field: string) => input.missingFields.includes(field),
+    groups: string[][] = [];
+  if (has('website'))
+    groups.push([
+      `${name} ${place} official website`,
+      ...(input.address ? [`${name} "${input.address}" ${place}`] : []),
+      ...(input.phone ? [`${name} "${input.phone}"`] : []),
+      `${name} website`,
+    ]);
+  if (has('business_email'))
+    groups.push([
+      `${name} ${place} email`,
+      `${name} ${place} contact`,
+      `${name} ${place} Gmail`,
+      ...(domain ? [`site:${domain} email`] : []),
+      `${name} ${place} wholesale contact`,
+    ]);
+  if (has('owner'))
+    groups.push([
+      `${name} ${place} owner`,
+      `${name} ${place} legal entity`,
+      `${name} ${place} founder`,
+    ]);
+  if (has('buyer'))
+    groups.push([
+      `${name} ${place} purchasing manager`,
+      `${name} ${place} buyer`,
+      `${name} ${place} supplier contact`,
+      `${name} ${place} vendor inquiries`,
+    ]);
+  if (has('manager'))
+    groups.push([
+      `${name} ${place} manager`,
+      `${name} ${place} general manager`,
+      `${name} ${place} store manager`,
+    ]);
+  if (input.personName)
+    groups.push([
+      `"${input.personName}" ${name} email`,
+      `"${input.personName}" ${place}`,
+      `"${input.personName}" ${domain ?? ''} ${input.role ?? ''}`,
+    ]);
+  if (has('legal_identity')) groups.push([`${name} ${place} legal business registered entity`]);
+  if (has('profile')) groups.push([`${name} ${place} official business profile`]);
+  const queries: string[] = [];
+  for (let round = 0; round < Math.max(0, ...groups.map((g) => g.length)); round++)
+    for (const group of groups) if (group[round]) queries.push(group[round]);
+  queries.push(
+    `${name} ${place}`,
+    ...(input.phone ? [`${name} "${input.phone}"`] : []),
+    ...(input.address ? [`${name} "${input.address}"`] : []),
+  );
+  return [...new Set(queries.map((q) => q.replace(/\s+/g, ' ').trim()))];
 }
 export interface SearchApi {
+  readonly metered?: boolean;
   search(query: string, signal: AbortSignal): Promise<SearchHit[]>;
 }
 export function serpApiRequest(query: string, credential: string) {
@@ -111,7 +134,8 @@ export class SerpApiSearch implements SearchApi {
       requests: number;
       maxRequests: number;
     },
-    private http = new ResearchHttp(),
+    private http: MeteredTransport = new MeteredHttp(),
+    private authorize?: (operation: () => Promise<SearchHit[]>) => Promise<SearchHit[]>,
   ) {}
   async search(query: string, signal: AbortSignal) {
     assertProviderBudget({
@@ -123,27 +147,23 @@ export class SerpApiSearch implements SearchApi {
       requests: this.gate.requests,
       maxRequests: this.gate.maxRequests,
     });
-    // BusinessOS Phase 4 authorizes no live paid searches, even if credentials are supplied.
-    const livePaidExecution = false;
-    if (!livePaidExecution)
+    // Legacy/injected callers cannot activate paid execution with a key or gate object.
+    // The server supplies this callback only inside the durable reservation boundary.
+    if (!this.authorize)
       throw new AppError(
         'PAID_EXECUTION_DISABLED',
         'Live paid searches remain disabled for this phase.',
         403,
       );
-    return this.configuredTransport(query, signal);
+    return this.authorize(() => this.configuredTransport(query, signal));
   }
   private async configuredTransport(query: string, signal: AbortSignal) {
-    // The activation route is deliberately absent. Never log this credential-bearing URL.
-    const url = serpApiRequest(query, this.credential ?? '');
-    const response = await this.http.get(url.href, signal);
-    if (response.status !== 200)
-      throw new AppError(
-        'SEARCH_HTTP_ERROR',
-        `Search provider returned HTTP ${response.status}.`,
-        502,
-      );
-    return parseSerpApiResults(JSON.parse(response.body.toString('utf8')));
+    const response = await this.http.json('search', '/search.json', {
+      credential: this.credential ?? '',
+      signal,
+      query: { engine: 'google', q: query, num: '10', gl: 'us', hl: 'en' },
+    });
+    return parseSerpApiResults(response);
   }
 }
 export function corroborateSearchPage(

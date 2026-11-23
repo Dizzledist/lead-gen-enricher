@@ -61,15 +61,21 @@ export const providerDefinitions: ProviderDefinition[] = RESEARCH_PROVIDERS.map(
       : PAID_RESEARCH.has(id)
         ? 'licensed API'
         : 'public HTTPS',
-  availability: PAID_RESEARCH.has(id) ? 'disabled_paid' : 'available',
-  restrictions: PAID_RESEARCH.has(id)
-    ? 'Live paid execution disabled. Fields are normalized integration targets; vendor capabilities and geographic coverage are unverified. Credentials alone never enable calls.'
-    : id === 'profile'
-      ? 'Authorized business data only. No Facebook/Instagram scraping or private personal details.'
-      : 'Permitted public data only; robots, terms, evidence and workspace scope required.',
+  availability: ['search', 'openmart'].includes(id)
+    ? 'approval_required'
+    : PAID_RESEARCH.has(id)
+      ? 'disabled_paid'
+      : 'available',
+  restrictions: ['search', 'openmart'].includes(id)
+    ? 'Server credentials, deliberate administrator enablement, checked quota, reviewed quote and bounded approval required. Results remain candidate evidence until corroborated.'
+    : PAID_RESEARCH.has(id)
+      ? 'Live paid execution disabled. Fields are normalized integration targets; vendor capabilities and geographic coverage are unverified. Credentials alone never enable calls.'
+      : id === 'profile'
+        ? 'Authorized business data only. No Facebook/Instagram scraping or private personal details.'
+        : 'Permitted public data only; robots, terms, evidence and workspace scope required.',
   updateFrequency:
     'Source-dependent; imported observations retain their publication/retrieval time.',
-  estimatedCostCents: PAID_RESEARCH.has(id) ? 1 : 0,
+  estimatedCostCents: 0,
   requestLimit: 30,
   termsUrl: id === 'search' ? 'https://serpapi.com/terms' : null,
 }));

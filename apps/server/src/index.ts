@@ -17,6 +17,8 @@ import { pendingEnrichment, runEnrichmentBatch } from './enrichment/engine';
 import { fixtureEnrichmentRuntime } from './enrichment/test-fixtures';
 import { PipelineService, reconcilePipelines } from './pipeline/service';
 import { RecoveryService } from './enrichment/recovery-service';
+import { MeteredService } from './enrichment/metered-service';
+import { StateSourceService } from './enrichment/state-source-service';
 const config = runtimeConfig();
 if (process.env.BUSINESSOS_TEST_FIXTURES === 'true' && process.env.NODE_ENV === 'production')
   throw new Error('Automated test fixtures cannot be enabled in production.');
@@ -30,6 +32,8 @@ const enrichment = new EnrichmentService(db);
 const coverage = new CoverageService(db);
 const pipelines = new PipelineService(db);
 const recovery = new RecoveryService(db);
+const metered = new MeteredService(db);
+const stateSources = new StateSourceService(db);
 const enrichmentFixtures =
   process.env.BUSINESSOS_TEST_FIXTURES === 'true' ? fixtureEnrichmentRuntime() : undefined;
 const queue = db.mode === 'postgres' ? createQueue() : undefined;
@@ -75,14 +79,17 @@ const timer = setInterval(() => {
   void tick();
 }, 500);
 async function body(req: IncomingMessage) {
-  let input = '';
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const large = ['/research-import', '/state-records'].some((path) => req.url?.endsWith(path));
   for await (const chunk of req) {
-    input += chunk.toString();
-    if (Buffer.byteLength(input) > (req.url?.endsWith('/research-import') ? 524288 : 32768))
+    size += chunk.length;
+    if (size > (large ? 524288 : 32768))
       throw new AppError('BODY_TOO_LARGE', 'Request exceeds its endpoint byte limit.', 413);
+    chunks.push(Buffer.from(chunk));
   }
   try {
-    return JSON.parse(input || '{}') as Record<string, unknown>;
+    return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
   } catch {
     throw new AppError('INVALID_JSON', 'Request body must contain valid JSON.');
   }
@@ -113,11 +120,19 @@ const server = createServer(async (req, res) => {
       result = { sources: sourceCatalog, agents };
     else {
       const match = url.pathname.match(
-        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review|research-settings|research-import|research-report|research-identity-review|research-workflows|research-workflow-detail|research-dashboard|lead-reviews|lead-review-decision|retry-missing|provider-preparations|public-record-sources|public-record-import)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
+        /^\/api\/workspaces\/([a-zA-Z0-9-]+)\/(snapshot|preview|jobs|export|results|approvals|sources|duplicates|enrichment|enrichment-export|enrichment-detail|contact-review|research-settings|research-import|research-report|research-identity-review|research-workflows|research-workflow-detail|research-dashboard|lead-reviews|lead-review-decision|retry-missing|provider-preparations|public-record-sources|public-record-import|metered-providers|state-records)(?:\/([a-zA-Z0-9-]+)\/(pause|resume|cancel|retry))?$/,
       );
       if (!match) throw new AppError('NOT_FOUND', 'Endpoint not found.', 404);
       const [, workspaceId, resource, jobId, action] = match;
-      if (resource === 'lead-reviews' && req.method === 'GET')
+      if (resource === 'state-records' && req.method === 'GET')
+        result = await stateSources.sources(userId, workspaceId);
+      else if (resource === 'state-records' && req.method === 'POST')
+        result = await stateSources.import(userId, workspaceId, await body(req));
+      else if (resource === 'metered-providers' && req.method === 'GET')
+        result = await metered.status(userId, workspaceId);
+      else if (resource === 'metered-providers' && req.method === 'POST')
+        result = await metered.command(userId, workspaceId, await body(req));
+      else if (resource === 'lead-reviews' && req.method === 'GET')
         result = await recovery.list(
           userId,
           workspaceId,
@@ -205,6 +220,9 @@ const server = createServer(async (req, res) => {
           'sources',
           'lastResearched',
           'costCents',
+          'costScope',
+          'meteredReservedCents',
+          'meteredBillingStatus',
         ];
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader(
@@ -231,6 +249,9 @@ const server = createServer(async (req, res) => {
                   JSON.stringify(l.sources),
                   l.last_researched,
                   l.cost_cents,
+                  'Public-provider fees only; metered reservations are separate',
+                  l.metered_reserved_cents ?? 0,
+                  l.metered_billing_status ?? 'No metered requests',
                 ]
                   .map(csvCell)
                   .join(','),

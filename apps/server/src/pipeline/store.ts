@@ -8,6 +8,7 @@ import {
 } from '@businessos/core';
 import { rows, sql, type Executor } from '@businessos/db';
 import { researchAudit } from '../enrichment/store';
+import { availableMetered } from '../enrichment/metered-service';
 export async function pipelinePermission(
   tx: Executor,
   workspaceId: string,
@@ -39,7 +40,12 @@ export async function insertPipeline(
 ) {
   await pipelinePermission(tx, workspaceId, actor);
   const options = PipelineOptions.parse(input.enrichment);
-  if (options.providers?.some((id) => PAID_RESEARCH.has(id)))
+  const metered = options.includeExamples ? [] : await availableMetered(tx, workspaceId);
+  if (
+    options.providers?.some(
+      (id) => PAID_RESEARCH.has(id) && !metered.some((p) => p.provider === id),
+    )
+  )
     throw new AppError('PAID_EXECUTION_DISABLED', 'Paid research sources remain disabled.', 403);
   const [stored] = await rows<{ settings: unknown }>(
     tx,
@@ -52,14 +58,19 @@ export async function insertPipeline(
   );
   const desired = options.providers ?? settings.enabled;
   const unconfigured = settings.enabled.filter(
-    (id) => !['website', 'verification'].includes(id) && !counts.some((p) => p.provider === id),
+    (id) =>
+      !['website', 'verification'].includes(id) &&
+      !counts.some((p) => p.provider === id) &&
+      !metered.some((p) => p.provider === id),
   );
   const providers = desired
     .filter(
       (id) =>
         settings.enabled.includes(id) &&
-        !PAID_RESEARCH.has(id) &&
-        (['website', 'verification'].includes(id) || counts.some((p) => p.provider === id)),
+        (!PAID_RESEARCH.has(id) || metered.some((p) => p.provider === id)) &&
+        (['website', 'verification'].includes(id) ||
+          counts.some((p) => p.provider === id) ||
+          metered.some((p) => p.provider === id)),
     )
     .filter(
       (id) =>
@@ -71,6 +82,12 @@ export async function insertPipeline(
     maxRequests: Math.min(options.maxRequests, settings.maxRequestsPerJob),
   };
   const config = {
+    meteredPolicy: metered.length
+      ? await rows(
+          tx,
+          sql`SELECT id,provider,expires_at FROM metered_authorizations WHERE workspace_id=${workspaceId} AND revoked_at IS NULL AND expires_at>now() ORDER BY id LIMIT 100`,
+        )
+      : undefined,
     enrichment: prepared,
     settings: { ...settings, enabled: providers },
     unconfigured,
