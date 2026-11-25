@@ -1,5 +1,7 @@
 # Live research and state coverage
 
+The later [approved ten-search pilot](SERPAPI_PILOT.md) is now complete. Ten successful responses used existing free credits; zero supported contacts or official website recoveries were established. A directory substitution was reverted, partial-result handling was corrected, and the approval is revoked. Earlier blocked-pilot measurements below are preserved history.
+
 ## Credential follow-up - November 22, 2026
 
 The user supplied a SerpApi key, stored only in ignored local `.env`. A real free account check reported **250 searches remaining, zero monthly usage**. The initial app check exposed a native DNS-family mismatch: Node requested an address list while the pinned lookup supplied one address. Explicitly selecting the resolved family fixes this without weakening public-address or TLS checks. A native local TCP fixture exercises the actual Node lookup contract. Browser fixture environments now explicitly clear both commercial credentials. No metered search/pilot ran; admin enablement, reviewed limits and approval remain required. Openmart is unconfigured. Earlier absent-key pilot measurements below remain historical results.

@@ -111,6 +111,8 @@ Website resolver candidates include actual source URLs, scoped matched records, 
 
 ## Live research clients - November 22, 2026
 
+November 25 pilot: the app executed ten successful SerpApi requests on five selected Las Vegas records under a $0 Free Plan fee budget. Account quota moved 249 to 239. Approval was revoked afterward. Zero new supported contacts or official websites were established; one directory substitution was reverted. The cache-only follow-up did not dispatch another search. See SERPAPI_PILOT.md. Openmart remains unconfigured, and no outreach or provider purchase occurred.
+
 Credential follow-up: the supplied SerpApi key is configured only in ignored local `.env`. The free account endpoint returned 250 remaining searches and zero monthly usage. Native DNS-family handling was corrected after the first account check exposed a scalar/list callback mismatch. This validates account connectivity only; provider enablement, reviewed limits and approval remain absent, and no metered search ran. Openmart remains unconfigured. The absent-key pilot status below describes the earlier phase run.
 
 SerpApi now has a real fixed-host API client connected to the existing search/resolution workers. [Account API](https://serpapi.com/account-api) supplies safe quota/usage fields and is documented as free, without consuming searches. [Search API](https://serpapi.com/search-api) results retain query/URL/title/time and remain candidates until permitted supporting-page proof. API credentials, returned account keys and raw error bodies never reach browser/history. Current keys are absent: **live research validation is BLOCKED BY CONFIG**, not successful.

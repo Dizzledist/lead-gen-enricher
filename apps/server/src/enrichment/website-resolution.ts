@@ -112,7 +112,13 @@ export async function resolveBusinessWebsite(
       const url = allowedUrl(value, location.is_example);
       if (/\.(?:js|css|png|jpe?g|gif|svg|ico|woff2?|json)$/i.test(new URL(url).pathname)) return;
       if (url !== normalizedCurrent)
-        candidates.set(url, { url, sourceUrl, origin, accessReviewed, requiresReview });
+        candidates.set(url, {
+          url,
+          sourceUrl,
+          origin,
+          accessReviewed,
+          requiresReview: requiresReview || origin === 'search-index',
+        });
     } catch {
       /* Unsafe or blocked destinations are never candidates. */
     }
@@ -328,7 +334,9 @@ export async function resolveBusinessWebsite(
             .join('\n'),
         );
         state = proof.supported
-          ? 'supported'
+          ? candidate.requiresReview
+            ? 'proposed'
+            : 'supported'
           : result.pages.some((p) => p.status === 'success')
             ? 'proposed'
             : 'failed';
@@ -366,12 +374,20 @@ export async function resolveBusinessWebsite(
           origin: candidate.origin,
           error,
           requiresAccessReview: candidate.requiresReview || blocked,
+          requiresOfficialWebsiteReview: candidate.origin === 'search-index',
           originalWebsite: location.website,
         },
         key: 'candidate-' + saved.id,
       });
       proposed++;
-      if (proof.supported && result && !protectedSite && !blocked && saved.state !== 'rejected') {
+      if (
+        proof.supported &&
+        result &&
+        !protectedSite &&
+        !blocked &&
+        candidate.origin !== 'search-index' &&
+        saved.state !== 'rejected'
+      ) {
         const changed = await correctLocation(tx, w, location, 'website', candidate.url, {
           authority: 'supported',
           reviewId: review.id,
@@ -412,7 +428,7 @@ export async function resolveBusinessWebsite(
   await scoped(db, w, async (tx) => {
     await ctx.active(tx);
     await tx.execute(
-      sql`INSERT INTO research_provider_runs(id,workspace_id,job_id,location_id,provider,input_hash,state,requests,result,finished_at) VALUES(${randomUUID()},${w},${jobId},${location.id},'website-resolution',${hash},${corrected ? 'success' : currentProof.supported ? 'success' : proposed ? 'review' : 'unresolved'},${operations + searches},${JSON.stringify({ checkedSavedWebsite: !!location.website, savedAssociation: currentProof, candidates: proposed, websitesCorrected: corrected, usableRecovered: recovered, search: 'live disabled; fixtures or existing permitted evidence only' })}::jsonb,now()) ON CONFLICT(workspace_id,job_id,provider,input_hash) DO UPDATE SET result=excluded.result,state=excluded.state,finished_at=now()`,
+      sql`INSERT INTO research_provider_runs(id,workspace_id,job_id,location_id,provider,input_hash,state,requests,result,finished_at) VALUES(${randomUUID()},${w},${jobId},${location.id},'website-resolution',${hash},${corrected ? 'success' : currentProof.supported ? 'success' : proposed ? 'review' : 'unresolved'},${operations + searches},${JSON.stringify({ checkedSavedWebsite: !!location.website, savedAssociation: currentProof, candidates: proposed, websitesCorrected: corrected, usableRecovered: recovered, search: ctx.search?.metered ? 'Guarded provider queries or cached results; actual dispatch is recorded in metered history.' : 'Existing permitted evidence or EXAMPLE fixture search.' })}::jsonb,now()) ON CONFLICT(workspace_id,job_id,provider,input_hash) DO UPDATE SET result=excluded.result,state=excluded.state,finished_at=now()`,
     );
   });
   return { corrected, recovered, proposed, result: recoveredResult };

@@ -146,6 +146,8 @@ Six recovery confidence values are derived independently: business identity, own
 
 ## Live research additions
 
+Additive `0016_included_credit_fee_budgets.sql` permits zero fee budgets, quotes and reservation estimates for included credits. Request/quota units remain positive, and all tenant FKs, RLS, approval, expiry, pacing and counter checks remain. No table/column types changed; common table count stays 69. Applied 0014/0015 bytes are unchanged.
+
 Immutable additive migrations `0014_metered_research.sql` and `0015_state_source_snapshots.sql` add four forced-RLS tenant tables, bringing common validation to **69 tables**. Drizzle mappings are in `metered-schema.ts`. Existing public-provider zero-cost constraints remain; estimates and actual-billing uncertainty have a separate authoritative ledger. Earlier applied migrations are unchanged.
 
 - `metered_provider_settings`: disabled-by-default per-workspace source enablement, optimistic revision, cumulative lookup/money limits, reviewed quote/credit units, pacing, checked quota/usage, private credential fingerprint, safe last error and trusted updater. No key is stored here.

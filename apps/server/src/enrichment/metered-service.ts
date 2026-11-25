@@ -98,7 +98,7 @@ export class MeteredService {
       );
       const websites = await rows<{ count: number }>(
         tx,
-        sql`SELECT count(DISTINCT location_id)::int AS count FROM website_candidates WHERE workspace_id=${w} AND origin='search-index' AND state='approved'`,
+        sql`SELECT count(DISTINCT c.location_id)::int AS count FROM website_candidates c JOIN store_locations l ON l.workspace_id=c.workspace_id AND l.id=c.location_id JOIN lead_corrections k ON k.workspace_id=c.workspace_id AND k.location_id=c.location_id AND k.field='website' WHERE c.workspace_id=${w} AND c.origin='search-index' AND c.state='approved' AND l.website=c.url AND k.value=c.url AND k.value IS DISTINCT FROM k.original_value`,
       );
       return {
         providers: (['search', 'openmart'] as const).map((provider) => ({

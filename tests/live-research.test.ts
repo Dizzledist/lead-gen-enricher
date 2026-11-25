@@ -29,6 +29,7 @@ import {
 } from '../apps/server/src/enrichment/research-workflow';
 import { fixtureEnrichmentRuntime } from '../apps/server/src/enrichment/test-fixtures';
 import { resolveBusinessWebsite } from '../apps/server/src/enrichment/website-resolution';
+import { correctLocation } from '../apps/server/src/enrichment/recovery-store';
 let db: Database, location: StageContext['location'];
 const key = 'EXAMPLE-credential-never-expose';
 const baseConfig = {
@@ -99,11 +100,11 @@ function transport(overrides: Partial<MeteredTransport> = {}): MeteredTransport 
     ...overrides,
   };
 }
-async function context(): Promise<StageContext> {
+async function context(target: StageContext['location'] = location): Promise<StageContext> {
   const batch = await new EnrichmentService(db).create(
     'local-admin',
     'dizzle',
-    { mode: 'all', locationIds: [location.id], maxLeads: 1, maxRequests: 100 },
+    { mode: 'all', locationIds: [target.id], maxLeads: 1, maxRequests: 100 },
     randomUUID(),
   );
   const [job] = await scoped(db, 'dizzle', (tx) =>
@@ -116,7 +117,7 @@ async function context(): Promise<StageContext> {
     db,
     workspaceId: 'dizzle',
     jobId: job.id,
-    location: { ...location },
+    location: { ...target },
     signal: AbortSignal.timeout(30000),
     settings: ResearchSettings.parse({
       enabled: ['website', 'search', 'identity', 'licensing', 'verification'],
@@ -196,6 +197,37 @@ it('requires deliberate enablement, fresh quota and a separate approval', async 
   await expect(service.search(ctx)!.search('EXAMPLE query', ctx.signal)).rejects.toThrow(
     'approval',
   );
+});
+it('supports a zero-fee included-credit budget while retaining the hard request cap', async () => {
+  const { service } = await ready('search', transport(), {
+    budgetCents: 0,
+    quotedRequestCents: 0,
+  });
+  await service.command('local-admin', 'dizzle', {
+    ...baseConfig,
+    revision: 1,
+    maxRequests: 1,
+    budgetCents: 0,
+    quotedRequestCents: 0,
+  });
+  const first = await context();
+  await service.search(first)!.search('EXAMPLE included-credit lookup', first.signal);
+  const second = await context();
+  await expect(
+    service.search(second)!.search('EXAMPLE second included-credit lookup', second.signal),
+  ).rejects.toMatchObject({ code: 'BUDGET_LIMIT' });
+  const status = await service.status('local-admin', 'dizzle');
+  expect(status.usage).toHaveLength(1);
+  expect(status.usage[0]).toMatchObject({ estimate_cents: 0, quota_units: 1 });
+  await expect(
+    service.command('local-admin', 'dizzle', {
+      ...baseConfig,
+      revision: 2,
+      budgetCents: 0,
+      quotedRequestCents: 0,
+      quotaUnitsPerRequest: 0,
+    }),
+  ).rejects.toThrow();
 });
 it('persists query results once and reuses equivalent searches across jobs without spending again', async () => {
   let calls = 0;
@@ -912,4 +944,264 @@ it('continues independent website recovery after a search API failure', async ()
     ),
   );
   expect(queue).toHaveLength(1);
+});
+
+it.each(['after-query', 'before-query'])(
+  'processes saved result pages when the shared query cap is reached %s',
+  async (when) => {
+    const ctx = await context();
+    ctx.location.name = 'EXAMPLE partial results ' + randomUUID();
+    ctx.requestedFields = ['buyer'];
+    ctx.settings = ResearchSettings.parse({ ...ctx.settings, maxSearches: 2 });
+    const hits = [
+      {
+        url: 'https://partial-results.example/contact',
+        title: 'EXAMPLE public contact',
+        snippet: '',
+      },
+    ];
+    await scoped(db, 'dizzle', async (tx) => {
+      await tx.execute(
+        sql`DELETE FROM research_attempts WHERE workspace_id='dizzle' AND location_id=${ctx.location.id} AND provider='search-query'`,
+      );
+      if (when === 'before-query')
+        await tx.execute(
+          sql`INSERT INTO research_attempts(id,workspace_id,location_id,provider,input_hash,status,result) VALUES(${randomUUID()},'dizzle',${ctx.location.id},'search-query',${randomUUID()},'success',${JSON.stringify({ hits, query: 'EXAMPLE completed website-recovery query' })}::jsonb)`,
+        );
+    });
+    let queries = 0,
+      pages = 0;
+    ctx.search = {
+      metered: true,
+      search: async () => {
+        queries++;
+        if (when === 'after-query' && queries === 1) return hits;
+        throw new AppError('BUDGET_LIMIT', 'EXAMPLE shared query cap reached', 422);
+      },
+    };
+    ctx.website = async (options) => {
+      pages++;
+      return {
+        pages: [
+          extractResearch(
+            `<body>${ctx.location.name} ${ctx.location.address} ${ctx.location.city} ${ctx.location.state} ${ctx.location.phone}<a href="mailto:retained@partial-results.example">Contact</a></body>`,
+            options.website,
+          ),
+        ],
+        requests: 0,
+        limited: false,
+        remaining: [],
+      };
+    };
+    await processResearchStages(['search'], ctx);
+    expect(queries).toBe(when === 'after-query' ? 2 : 1);
+    expect(pages).toBe(1);
+    const runs = await scoped(db, 'dizzle', (tx) =>
+      rows(
+        tx,
+        sql`SELECT state,result FROM research_provider_runs WHERE workspace_id='dizzle' AND job_id=${ctx.jobId} AND provider='search'`,
+      ),
+    );
+    expect(runs[0]).toMatchObject({ state: 'limited', result: { limitReason: 'BUDGET_LIMIT' } });
+    const emails = await scoped(db, 'dizzle', (tx) =>
+      rows(
+        tx,
+        sql`SELECT e.email FROM contact_emails e JOIN contacts c ON c.workspace_id=e.workspace_id AND c.id=e.contact_id WHERE e.workspace_id='dizzle' AND c.location_id=${ctx.location.id} AND e.email='retained@partial-results.example'`,
+      ),
+    );
+    expect(emails).toHaveLength(1);
+  },
+);
+
+it('retains completed page claims when the public-page request cap is reached', async () => {
+  const ctx = await context();
+  ctx.location.name = 'EXAMPLE bounded pages ' + randomUUID();
+  ctx.requestedFields = ['buyer'];
+  ctx.search = {
+    search: async () => [
+      { url: 'https://bounded-page.example/contact', title: 'EXAMPLE public contact', snippet: '' },
+      { url: 'https://bounded-page.example/team', title: 'EXAMPLE public team', snippet: '' },
+    ],
+  };
+  let pages = 0;
+  ctx.website = async (options) => {
+    if (++pages > 1) throw new AppError('BUDGET_LIMIT', 'EXAMPLE public page cap reached', 422);
+    return {
+      pages: [
+        extractResearch(
+          `<body>${ctx.location.name} ${ctx.location.address} ${ctx.location.city} ${ctx.location.state} ${ctx.location.phone}<a href="mailto:kept@bounded-page.example">Contact</a></body>`,
+          options.website,
+        ),
+      ],
+      requests: 0,
+      limited: false,
+      remaining: [],
+    };
+  };
+  await processResearchStages(['search'], ctx);
+  expect(pages).toBe(2);
+  const emails = await scoped(db, 'dizzle', (tx) =>
+    rows(
+      tx,
+      sql`SELECT e.email FROM contact_emails e JOIN contacts c ON c.workspace_id=e.workspace_id AND c.id=e.contact_id WHERE e.workspace_id='dizzle' AND c.location_id=${ctx.location.id} AND e.email='kept@bounded-page.example'`,
+    ),
+  );
+  expect(emails).toHaveLength(1);
+  const runs = await scoped(db, 'dizzle', (tx) =>
+    rows(
+      tx,
+      sql`SELECT state,result FROM research_provider_runs WHERE workspace_id='dizzle' AND job_id=${ctx.jobId} AND provider='search'`,
+    ),
+  );
+  expect(runs[0]).toMatchObject({ state: 'limited', result: { limitReason: 'BUDGET_LIMIT' } });
+});
+
+it('keeps a location-matched search listing in review instead of replacing the official URL', async () => {
+  const [target] = await scoped(db, 'dizzle', (tx) =>
+    rows<StageContext['location']>(
+      tx,
+      sql`SELECT * FROM store_locations WHERE workspace_id='dizzle' AND is_example=true AND id<>${location.id} ORDER BY id LIMIT 1`,
+    ),
+  );
+  const ctx = await context(target);
+  ctx.location.website ||= 'https://unavailable-official.example/';
+  await scoped(db, 'dizzle', (tx) =>
+    tx.execute(
+      sql`UPDATE store_locations SET website=${ctx.location.website} WHERE workspace_id='dizzle' AND id=${ctx.location.id}`,
+    ),
+  );
+  const directory = 'https://directory.example/nevada/las-vegas/example-store';
+  ctx.search = {
+    search: async () => [{ url: directory, title: 'EXAMPLE directory listing', snippet: '' }],
+  };
+  const failed = (url: string) => ({
+    url,
+    title: '',
+    status: 'failed' as const,
+    error: 'ENOTFOUND',
+    retrievedAt: new Date().toISOString(),
+    hash: '',
+    claims: [],
+    links: [],
+    depth: 0,
+    bytes: 0,
+    failureCategory: 'dns_failure' as const,
+    retryEligible: false,
+  });
+  ctx.website = async (options) => ({
+    pages: [
+      options.website === directory
+        ? extractResearch(
+            `<body>${ctx.location.name} ${ctx.location.address} ${ctx.location.city} ${ctx.location.state} ${ctx.location.phone}</body>`,
+            directory,
+          )
+        : failed(options.website),
+    ],
+    requests: 0,
+    limited: false,
+    remaining: [],
+  });
+  const result = await resolveBusinessWebsite(
+    ctx,
+    { pages: [failed(ctx.location.website)], requests: 0, limited: false, remaining: [] },
+    'failed',
+  );
+  expect(result.corrected).toBe(0);
+  const [stored] = await scoped(db, 'dizzle', (tx) =>
+    rows(
+      tx,
+      sql`SELECT website FROM store_locations WHERE workspace_id='dizzle' AND id=${ctx.location.id}`,
+    ),
+  );
+  expect(stored.website).toBe(ctx.location.website);
+  const reviews = await scoped(db, 'dizzle', (tx) =>
+    rows(
+      tx,
+      sql`SELECT state,evidence FROM lead_review_items WHERE workspace_id='dizzle' AND location_id=${ctx.location.id} AND proposal=${directory}`,
+    ),
+  );
+  expect(reviews[0]).toMatchObject({
+    state: 'pending',
+    evidence: { requiresOfficialWebsiteReview: true },
+  });
+});
+
+it('does not promote a third-party publisher inbox into a supported store email', async () => {
+  const ctx = await context();
+  ctx.location.name = 'EXAMPLE publisher inbox ' + randomUUID();
+  ctx.location.website = 'https://official-store.example/';
+  ctx.requestedFields = ['buyer'];
+  const url = 'https://listings.publisher-directory.example/store';
+  ctx.search = { search: async () => [{ url, title: 'EXAMPLE directory', snippet: '' }] };
+  ctx.website = async () => ({
+    pages: [
+      extractResearch(
+        `<body>${ctx.location.name} ${ctx.location.address} ${ctx.location.city} ${ctx.location.state} ${ctx.location.phone}<a href="mailto:support@publisher-directory.example">Directory support</a></body>`,
+        url,
+      ),
+    ],
+    requests: 0,
+    limited: false,
+    remaining: [],
+  });
+  await processResearchStages(['search'], ctx);
+  const emails = await scoped(db, 'dizzle', (tx) =>
+    rows(
+      tx,
+      sql`SELECT e.association,e.email_business_confidence FROM contact_emails e JOIN contacts c ON c.workspace_id=e.workspace_id AND c.id=e.contact_id WHERE e.workspace_id='dizzle' AND c.location_id=${ctx.location.id} AND e.email='support@publisher-directory.example'`,
+    ),
+  );
+  expect(emails[0]).toMatchObject({ association: 'unconfirmed' });
+  expect(Number(emails[0].email_business_confidence)).toBeLessThanOrEqual(55);
+});
+
+it('removes reverted website corrections from metered contribution metrics', async () => {
+  const { service } = await ready();
+  const ctx = await context();
+  await service.search(ctx)!.search('EXAMPLE website metric ' + randomUUID(), ctx.signal);
+  const original = 'https://original-metrics.example/';
+  const replacement = 'https://replacement-metrics.example/';
+  await scoped(db, 'dizzle', async (tx) => {
+    await tx.execute(
+      sql`DELETE FROM lead_corrections WHERE workspace_id='dizzle' AND location_id=${ctx.location.id} AND field='website'`,
+    );
+    await tx.execute(
+      sql`UPDATE store_locations SET website=${original} WHERE workspace_id='dizzle' AND id=${ctx.location.id}`,
+    );
+    await tx.execute(
+      sql`INSERT INTO website_candidates(id,workspace_id,location_id,url,origin,source_url,input_hash,state) VALUES(${randomUUID()},'dizzle',${ctx.location.id},${replacement},'search-index',${replacement},${randomUUID()},'approved')`,
+    );
+    await correctLocation(
+      tx,
+      'dizzle',
+      { id: ctx.location.id, website: original },
+      'website',
+      replacement,
+      {
+        authority: 'supported',
+        sourceUrl: replacement,
+        note: 'EXAMPLE supported correction fixture.',
+      },
+    );
+  });
+  const supported = await service.status('local-admin', 'dizzle');
+  expect(supported.metrics).toHaveLength(1);
+  expect(supported.metrics[0].new_websites).toBe(1);
+  await scoped(db, 'dizzle', (tx) =>
+    correctLocation(
+      tx,
+      'dizzle',
+      { id: ctx.location.id, website: replacement },
+      'website',
+      original,
+      {
+        authority: 'human',
+        actor: 'local-admin',
+        sourceUrl: original,
+        note: 'EXAMPLE rollback preserves the original URL.',
+      },
+    ),
+  );
+  const reverted = await service.status('local-admin', 'dizzle');
+  expect(reverted.metrics[0].new_websites).toBe(0);
 });

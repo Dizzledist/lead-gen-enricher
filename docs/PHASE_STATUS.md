@@ -1,5 +1,13 @@
 # Phase status - live research and state coverage
 
+## Approved ten-search pilot - November 25, 2026
+
+The user approved one five-lead Las Vegas pilot. **Ten actual SerpApi searches succeeded; quota decreased from 249 to 239.** The pilot used existing Free Plan credits, a $0 fee budget and no purchases. New supported emails/owners/buyers and official website recoveries were all **zero**. A directory substitution was found and rolled back through the correction service; it is not a recovery. The follow-up processed saved query results without more searches. The pilot approval is revoked; further metered work needs a new explicit cap.
+
+Implemented zero-fee included-credit budgets (additive 0016), preservation of completed query/page evidence at limits, official-site review for search candidates and unconfirmed publisher-domain inboxes. Reverted website corrections no longer inflate provider recovery counts. [Measured results and remaining coverage gaps](SERPAPI_PILOT.md) supersede the earlier blocked-pilot status below. Scope remains lead generation and enrichment only.
+
+Verification: **178 tests passed, one infrastructure test skipped; all eleven browser scenarios passed.** Types, lint, formatting, fresh migration/seed/replay (69 tables) and the production build passed. No skipped external checks are reported as passing.
+
 ## SerpApi credential follow-up - November 22, 2026
 
 The user supplied a SerpApi credential, saved only in ignored local `.env`. The free account endpoint validated it with **250 searches remaining and zero monthly usage**; no search/pilot ran. A native Node DNS-family mismatch caused the first connection check to fail; the transport now pins the chosen address family, with a local native-socket regression. Browser fixtures explicitly clear both commercial keys so local credentials cannot leak into tests. Provider enablement, reviewed spending limits and a bounded approval remain required. Openmart is still unconfigured. Prior absent-key pilot results below remain historical measurements.

@@ -538,8 +538,8 @@ test('keeps live research blocked without credentials and exposes official-sourc
     .first();
   await expect(panel).toContainText('BLOCKED BY CONFIG');
   await page.getByLabel('Live provider request limit', { exact: true }).fill('10');
-  await page.getByLabel('Live provider budget (cents)', { exact: true }).fill('20');
-  await page.getByLabel('Live provider quoted request cents', { exact: true }).fill('2');
+  await page.getByLabel('Live provider budget (cents)', { exact: true }).fill('0');
+  await page.getByLabel('Live provider quoted request cents', { exact: true }).fill('0');
   await page.getByLabel('Live provider quota units', { exact: true }).fill('1');
   await panel
     .getByRole('checkbox', {
@@ -561,6 +561,13 @@ test('keeps live research blocked without credentials and exposes official-sourc
   expect(
     status.providers.find((p: { provider: string }) => p.provider === 'search').settings.enabled,
   ).toBe(false);
+  expect(
+    status.providers.find((p: { provider: string }) => p.provider === 'search').settings,
+  ).toMatchObject({
+    budget_cents: 0,
+    quoted_request_cents: 0,
+    quota_units_per_request: 1,
+  });
   await page.getByText('Nevada & North Carolina official records', { exact: true }).click();
   await page.getByLabel('Official state source', { exact: true }).selectOption('nc-sos-authorized');
   await expect(page.getByLabel('NC official source URL', { exact: true })).toBeVisible();

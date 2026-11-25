@@ -77,6 +77,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `docs/PHASE_STATUS.md`
 - `docs/PROJECT_SPEC.md`
 - `docs/PROVIDER_INTEGRATIONS.md`
+- `docs/SERPAPI_PILOT.md`
 - `docs/SOURCE_ACCESS_AUDIT.md`
 - `docs/UNIFIED_RESEARCH_SPEC.md`
 - `eslint.config.mjs`
@@ -108,6 +109,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `packages/db/migrations/0013_existing_lead_reviews.sql`
 - `packages/db/migrations/0014_metered_research.sql`
 - `packages/db/migrations/0015_state_source_snapshots.sql`
+- `packages/db/migrations/0016_included_credit_fee_budgets.sql`
 - `packages/db/package.json`
 - `packages/db/src/cli.ts`
 - `packages/db/src/discovery-schema.ts`

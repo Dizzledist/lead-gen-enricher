@@ -1,0 +1,12 @@
+-- Included/free credits can have zero incremental fees. Request and quota caps,
+-- tenant constraints, deliberate enablement and bounded approvals remain mandatory.
+ALTER TABLE metered_provider_settings DROP CONSTRAINT metered_provider_settings_budget_cents_check;
+ALTER TABLE metered_provider_settings ADD CONSTRAINT metered_provider_settings_budget_cents_check CHECK(budget_cents>=0);
+ALTER TABLE metered_provider_settings DROP CONSTRAINT metered_provider_settings_quoted_request_cents_check;
+ALTER TABLE metered_provider_settings ADD CONSTRAINT metered_provider_settings_quoted_request_cents_check CHECK(quoted_request_cents>=0);
+ALTER TABLE metered_authorizations DROP CONSTRAINT metered_authorizations_budget_cents_check;
+ALTER TABLE metered_authorizations ADD CONSTRAINT metered_authorizations_budget_cents_check CHECK(budget_cents>=0);
+ALTER TABLE metered_authorizations DROP CONSTRAINT metered_authorizations_quoted_request_cents_check;
+ALTER TABLE metered_authorizations ADD CONSTRAINT metered_authorizations_quoted_request_cents_check CHECK(quoted_request_cents>=0);
+ALTER TABLE metered_requests DROP CONSTRAINT metered_requests_estimate_cents_check;
+ALTER TABLE metered_requests ADD CONSTRAINT metered_requests_estimate_cents_check CHECK(estimate_cents>=0);

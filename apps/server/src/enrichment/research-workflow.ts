@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import {
+  AppError,
+  canonicalDomain,
   DatasetRecord,
   ResearchClaim,
   ResearchPage as ResearchPageSchema,
@@ -182,15 +184,17 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
     try {
       let claims: ResearchClaim[] = [],
         state = 'success',
-        reviewed = 0;
+        reviewed = 0,
+        limitReason: string | undefined;
       const [cached] = await scoped(db, workspaceId, (tx) =>
-        rows<{ result: { claims: ResearchClaim[] }; status: string }>(
+        rows<{ result: { claims: ResearchClaim[]; limitReason?: string }; status: string }>(
           tx,
           sql`SELECT result,status FROM research_attempts WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND provider=${provider} AND input_hash=${hash} AND retry_after>now()`,
         ),
       );
       if (cached) {
         claims = cached.result.claims ?? [];
+        limitReason = cached.result.limitReason;
         state = cached.status === 'success' ? 'cached' : cached.status;
       } else if (provider === 'search') {
         if (!ctx.search || (location.is_example && !ctx.fixtures)) state = 'disabled';
@@ -232,20 +236,34 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
                 sql`SELECT result FROM research_attempts WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND provider='search-query' AND input_hash=${queryHash} AND retry_after>now()`,
               ),
             );
-            const hits =
-              saved?.result.hits ??
-              (await researchWithHarness(
-                'research.search',
-                { locationId: location.id, query },
-                z.array(SearchHit).max(100),
-                async () => {
-                  if (ctx.fixtures && !ctx.search!.metered) await ctx.beforeRequest('serpapi.com');
-                  return ctx.search!.search(query, signal);
-                },
-                grant,
-                workspaceId,
-                signal,
-              ));
+            let hits: SearchHit[];
+            try {
+              hits =
+                saved?.result.hits ??
+                (await researchWithHarness(
+                  'research.search',
+                  { locationId: location.id, query },
+                  z.array(SearchHit).max(100),
+                  async () => {
+                    if (ctx.fixtures && !ctx.search!.metered)
+                      await ctx.beforeRequest('serpapi.com');
+                    return ctx.search!.search(query, signal);
+                  },
+                  grant,
+                  workspaceId,
+                  signal,
+                ));
+            } catch (error) {
+              signal.throwIfAborted();
+              if (
+                !(error instanceof AppError) ||
+                !['BUDGET_LIMIT', 'QUOTA_EXHAUSTED'].includes(error.code)
+              )
+                throw error;
+              state = 'limited';
+              limitReason = error.code;
+              break;
+            }
             if (!saved)
               await scoped(db, workspaceId, async (tx) => {
                 await ctx.active(tx);
@@ -254,6 +272,18 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
                 );
               });
             allHits.push(...hits);
+          }
+          if (state === 'limited') {
+            // Website recovery and contact research share the same query allowance.
+            // Its completed queries remain useful without another provider dispatch.
+            const completedQueries = await scoped(db, workspaceId, (tx) =>
+              rows<{ result: { hits: SearchHit[] } }>(
+                tx,
+                sql`SELECT result FROM research_attempts WHERE workspace_id=${workspaceId} AND location_id=${location.id} AND provider='search-query' AND status='success' AND retry_after>now() ORDER BY attempted_at DESC LIMIT ${settings.maxSearches}`,
+              ),
+            );
+            for (const query of completedQueries)
+              allHits.push(...z.array(SearchHit).max(100).parse(query.result.hits));
           }
           for (const hit of [...new Map(allHits.map((h) => [h.url, h])).values()].slice(
             0,
@@ -280,6 +310,11 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
               );
             } catch (error) {
               signal.throwIfAborted();
+              if (error instanceof AppError && error.code === 'BUDGET_LIMIT') {
+                state = 'limited';
+                limitReason = error.code;
+                break;
+              }
               if (!(error instanceof SourceError)) throw error;
               const diagnostic = classifyResearchFailure(error);
               pageResult = {
@@ -320,8 +355,16 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
                 ctx.fixtures,
               );
               claims.push(
-                ...page.claims.map((c) =>
-                  ResearchClaim.parse({
+                ...page.claims.map((c) => {
+                  const publisherHost = canonicalDomain(page.url);
+                  const emailHost = c.value.split('@').at(-1)?.toLowerCase();
+                  const publisherInbox =
+                    c.kind === 'email' &&
+                    !!publisherHost &&
+                    !!emailHost &&
+                    (emailHost === publisherHost || publisherHost.endsWith('.' + emailHost)) &&
+                    publisherHost !== canonicalDomain(location.website);
+                  return ResearchClaim.parse({
                     ...c,
                     provider: 'search',
                     businessConfidence: matched.confidence,
@@ -334,10 +377,19 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
                       matched.matched && c.person && c.roleConfidence >= 80
                         ? Math.max(85, c.roleConfidence)
                         : c.roleConfidence,
-                    association: matched.matched ? c.association : 'unconfirmed',
+                    association: matched.matched && !publisherInbox ? c.association : 'unconfirmed',
+                    emailBusinessConfidence: publisherInbox
+                      ? Math.min(55, c.emailBusinessConfidence)
+                      : c.emailBusinessConfidence,
+                    contactConfidence: publisherInbox
+                      ? Math.min(55, c.contactConfidence)
+                      : c.contactConfidence,
+                    classificationReason: publisherInbox
+                      ? 'Publisher-domain inbox on a third-party candidate page; store association requires review.'
+                      : c.classificationReason,
                     method: 'search-supported-page/' + c.method,
-                  }),
-                ),
+                  });
+                }),
               );
             }
           }
@@ -417,10 +469,10 @@ export async function processResearchStages(providers: ProviderId[], ctx: StageC
         await ctx.active(tx);
         const unique = await persistClaims(tx, workspaceId, location, claims, ctx.phoneChecks);
         await tx.execute(
-          sql`INSERT INTO research_attempts(id,workspace_id,location_id,provider,input_hash,status,result,useful_count) VALUES(${randomUUID()},${workspaceId},${location.id},${provider},${hash},${state},${JSON.stringify({ claims, reviewed })}::jsonb,${unique}) ON CONFLICT(workspace_id,location_id,provider,input_hash) DO UPDATE SET status=excluded.status,result=excluded.result,useful_count=research_attempts.useful_count+excluded.useful_count,attempted_at=now()`,
+          sql`INSERT INTO research_attempts(id,workspace_id,location_id,provider,input_hash,status,result,useful_count) VALUES(${randomUUID()},${workspaceId},${location.id},${provider},${hash},${state},${JSON.stringify({ claims, reviewed, limitReason })}::jsonb,${unique}) ON CONFLICT(workspace_id,location_id,provider,input_hash) DO UPDATE SET status=excluded.status,result=excluded.result,useful_count=research_attempts.useful_count+excluded.useful_count,attempted_at=now()`,
         );
         await tx.execute(
-          sql`UPDATE research_provider_runs SET state=${state},new_contacts=${unique},requests=${reviewed},result=${JSON.stringify({ claims: claims.length, reviewed })}::jsonb,finished_at=now() WHERE workspace_id=${workspaceId} AND job_id=${jobId} AND provider=${provider} AND input_hash=${hash}`,
+          sql`UPDATE research_provider_runs SET state=${state},new_contacts=${unique},requests=${reviewed},result=${JSON.stringify({ claims: claims.length, reviewed, limitReason })}::jsonb,finished_at=now() WHERE workspace_id=${workspaceId} AND job_id=${jobId} AND provider=${provider} AND input_hash=${hash}`,
         );
       });
     } catch (error) {
@@ -476,7 +528,9 @@ export async function coverageFields(
         p.id === 'website'
           ? websiteState !== 'not_applicable'
           : attempts.some(
-              (a) => a.provider === p.id && ['success', 'cached', 'completed'].includes(a.state),
+              (a) =>
+                a.provider === p.id &&
+                ['success', 'cached', 'completed', 'limited'].includes(a.state),
             ),
       )
       .map((p) => p.id);
@@ -518,7 +572,9 @@ export async function coverageFields(
       unavailable,
       unconfigured,
       remaining,
-      budgetExhausted,
+      budgetExhausted:
+        budgetExhausted ||
+        applicable.some((p) => attempts.find((a) => a.provider === p.id)?.state === 'limited'),
     });
     fields[field] = {
       ...report,

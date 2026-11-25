@@ -210,7 +210,7 @@ export function LiveResearch({
             <input
               aria-label="Live provider budget (cents)"
               type="number"
-              min={1}
+              min={0}
               max={100000}
               value={budget}
               onChange={(e) => setBudget(Number(e.target.value))}
@@ -221,7 +221,7 @@ export function LiveResearch({
             <input
               aria-label="Live provider quoted request cents"
               type="number"
-              min={1}
+              min={0}
               max={10000}
               value={quote}
               onChange={(e) => setQuote(Number(e.target.value))}
@@ -239,6 +239,10 @@ export function LiveResearch({
             />
           </label>
         </div>
+        <p>
+          Included or free credits may use a $0 fee estimate and budget. Request and credit limits
+          still apply.
+        </p>
         <label>
           <input
             type="checkbox"
@@ -330,7 +334,7 @@ export function LiveResearch({
               <input
                 aria-label="Metered approval budget"
                 type="number"
-                min={1}
+                min={0}
                 max={50000}
                 value={approvalBudget}
                 onChange={(e) => setApprovalBudget(Number(e.target.value))}
