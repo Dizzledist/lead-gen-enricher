@@ -1,5 +1,7 @@
 # Next phase after live research implementation
 
+For the consolidated change history and ordered next-phase objectives/acceptance criteria, read [chat.md](../chat.md). Its roadmap is planned work, not permission to dispatch new metered searches or add outreach.
+
 Current priority: **lead generation and enrichment only**. Read SERPAPI_PILOT.md first. The explicitly approved five-Vegas-lead/ten-search pilot completed with ten real API responses, no supported new contacts and no valid official-site recovery. A false directory substitution was rolled back. Included-credit fee budgets and partial-result preservation are fixed; the completed approval is revoked. Improve permitted evidence coverage, official-site review and address/phone/domain query prioritization. Do not repeat unchanged metered lookups or start outreach/other modules. The fifty-record pilot discussed below remains an earlier prepared baseline, not a completed metered pilot.
 
 Read LIVE_RESEARCH.md, PHASE_STATUS.md and DECISIONS.md. The SerpApi/Openmart clients, approval/reservation controls, Nevada source and NC authorized-file importers are implemented. The fifty-record metered pilot is blocked by missing credentials, as requested. Prior prompts below are preserved history.

@@ -12,6 +12,7 @@ Source and documentation inventory. Runtime data, secrets and generated test/bui
 - `AGENTS.md`
 - `CLAUDE.md`
 - `README.md`
+- `chat.md`
 - `apps/server/package.json`
 - `apps/server/src/config.ts`
 - `apps/server/src/discovery/engine.ts`

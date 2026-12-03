@@ -2,6 +2,8 @@
 
 A multi-business operating system with a working **Dizzle Lead Engine and unified discovery/contact research workflow**. Overture Maps and OpenStreetMap adapters collect public, source-backed business listings. Phase 1 mock mode remains available and clearly labeled. Bounded public website research and syntax/MX checks are active. SerpApi/Openmart clients require deliberate admin configuration and bounded approval; other commercial transports, model calls and outreach remain disabled.
 
+For the complete development summary, measured results, current limits and proposed next lead-generation/enrichment phases, read [chat.md](chat.md). It distinguishes implemented behavior from planned work and supersedes older blocked-pilot descriptions with the completed SerpApi result.
+
 ## Run locally
 
 Prerequisite: Node.js 22.14+ (developed on Node 24) and npm.

@@ -1,5 +1,7 @@
 # Implementation roadmap
 
+December 3, 2026 update: [the development handoff and ordered next phases](../chat.md) records the current roadmap. The five-lead SerpApi pilot completed with ten searches and zero supported new contacts/official websites; its approval is revoked. Prior configuration-blocked descriptions below are historical. Improve discovery/site precision, permitted data coverage and contact quality, then run a newly approved measured comparison and verify external infrastructure before scale/hosting. Outreach remains deferred. See [the pilot report](SERPAPI_PILOT.md).
+
 Current status: guarded real research clients and official state-source coverage extend contact recovery. See LIVE_RESEARCH.md for the configuration-blocked pilot and actual Nevada validation. One Start Search hands canonical discoveries to existing enrichment workers, with persistent progress, evidence and backfill. See [phase status](PHASE_STATUS.md) and [live validation](LIVE_VALIDATION.md) for measured results and limits.
 
 ## Implemented foundation
